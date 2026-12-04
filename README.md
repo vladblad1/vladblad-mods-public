@@ -61,3 +61,7 @@
 ```bash
 cd plugins/token-economy/scripts/tests && for t in *-test.py; do python3 "$t" || echo "СБОЙ: $t"; done
 ```
+
+### Для тех, кто правит мод
+
+При каждой правке поднимать `version` в `plugins/token-economy/.claude-plugin/plugin.json`: Claude Code запускает мод из своей копии по номеру версии, и без нового номера обновление до пользователей не дойдёт.
