@@ -40,9 +40,67 @@ MATCHERS = {
 TOOL_EVENTS = {"PreToolUse", "PostToolUse"}
 
 
+JS_STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'')
+
+
+def js_literal(text):
+    """Строка JS в кавычках → её значение; непонятное — None."""
+    body = text[1:-1]
+    if text[0] == "'":
+        body = re.sub(r'(?<!\\)"', '\\"', body.replace("\\'", "'"))
+    try:
+        return json.loads('"' + body + '"')
+    except ValueError:
+        return None
+
+
+def js_exec_calls(code):
+    """Найти в JS вызовы exec_command({...}) и достать поля cmd и workdir.
+    Комментарии убираются; поле, собранное склейкой или шаблоном, не берётся — вызов пропускается."""
+    code = re.sub(r"/\*.*?\*/", " ", code, flags=re.S)
+    code = re.sub(r"(?m)^\s*//.*$", " ", code)
+    out = []
+    for match in re.finditer(r"exec_command\s*\(\s*\{", code):
+        i, depth, body = match.end(), 1, []
+        while i < len(code) and depth:
+            string = JS_STRING.match(code, i)
+            if string:
+                body.append(string.group(0)); i = string.end(); continue
+            ch = code[i]
+            depth += ch == "{"
+            depth -= ch == "}"
+            if depth:
+                body.append(ch)
+            i += 1
+        text, fields = "".join(body), {}
+        for key in ("cmd", "workdir"):
+            m = re.search(r'(?:^|[,{\s])["\']?' + key + r'["\']?\s*:\s*', text)
+            if not m:
+                continue
+            value = JS_STRING.match(text, m.end())
+            if not value or re.match(r"\s*[+`]", text[value.end():]):
+                fields = {}
+                break
+            literal = js_literal(value.group(0))
+            if literal is None:
+                fields = {}
+                break
+            fields[key] = literal
+        if fields:
+            out.append(fields)
+    return out
+
+
 def normalize_calls(name, data):
     """Вызов Codex → список вызовов в виде Claude (tool_name, tool_input)."""
     short = (name or "").rsplit(".", 1)[-1]
+    if short == "exec":  # Codex в режиме кода: команды терминала внутри JS — tools.exec_command({cmd: "..."})
+        code = data if isinstance(data, str) else str((data or {}).get("input", data))
+        calls = []
+        for fields in js_exec_calls(code):
+            if "cmd" in fields:
+                calls += normalize_calls("exec_command", fields)
+        return calls or [(name, data if isinstance(data, dict) else {"input": data})]
     if short in {"exec_command", "shell", "shell_command", "Bash"}:
         if not isinstance(data, dict):
             data = {"command": str(data)}
@@ -56,7 +114,8 @@ def normalize_calls(name, data):
             words = []
         # `cat файл` без подстановок — это чтение файла: его видит read-repeat-guard
         if words and words[0] == "cat" and not re.search(r"[\n\r]", command.strip()) and all(not re.search(r"[$`|;&<>*?\n]", w) for w in words[1:]):
-            calls += [("Read", {"file_path": p}) for p in words[1:] if not p.startswith("-")]
+            where = {"workdir": data["workdir"]} if data.get("workdir") else {}
+            calls += [("Read", {"file_path": p, **where}) for p in words[1:] if not p.startswith("-")]
         return calls
     return [(name or "", data if isinstance(data, dict) else {"input": data})]
 
@@ -110,6 +169,17 @@ def deny(reason):
                                    "permissionDecisionReason": reason}}
 
 
+def absolute(call, cwd):
+    """Относительный путь чтения — от папки команды (workdir), она — от папки сессии."""
+    name, data = call
+    if name != "Read" or not isinstance(data, dict) or not data.get("file_path"):
+        return call
+    data = dict(data)
+    base = Path(cwd or os.getcwd()) / os.path.expanduser(data.pop("workdir", "") or "")
+    data["file_path"] = str(base / os.path.expanduser(data["file_path"]))
+    return name, data
+
+
 def run(args, payload):
     event = payload.get("hook_event_name") or args.event
     payload["hook_event_name"] = event
@@ -120,6 +190,7 @@ def run(args, payload):
             calls = [c for c in calls if re.search(matcher, c[0])]
         if not calls:
             return {}
+        calls = [absolute(c, payload.get("cwd")) for c in calls]
     else:
         calls = [None]
     script = SCRIPTS / args.script
