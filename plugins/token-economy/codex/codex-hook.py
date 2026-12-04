@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Переходник: запускает программы мода token-economy из Codex.
+
+Codex зовёт программы-проверки почти так же, как Claude Code, но называет инструменты
+иначе (exec_command вместо Bash) и пишет запись разговора в своём формате. Переходник:
+  1. переводит вызов Codex в вид Claude: exec_command/shell → Bash, `cat <файл>` → ещё и Read;
+  2. пропускает только вызовы, подходящие под маску (--matcher, как в Claude);
+  3. переводит запись разговора Codex в формат Claude во временный файл
+     (нужно заметке сессии и языку ответа);
+  4. запускает программу из ../scripts и переводит ответ обратно:
+     код 2 у PreToolUse → отказ Codex; additionalContext и systemMessage — как есть.
+Сбой самого переходника никогда ничего не запрещает — только systemMessage.
+
+    python3 codex-hook.py --event PreToolUse --matcher Bash --script loop-guard.py
+    python3 codex-hook.py --event PreCompact --script read-repeat-guard.py compact
+"""
+import argparse
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
+TOOL_EVENTS = {"PreToolUse", "PostToolUse"}
+
+
+def normalize_calls(name, data):
+    """Вызов Codex → список вызовов в виде Claude (tool_name, tool_input)."""
+    short = (name or "").rsplit(".", 1)[-1]
+    if short in {"exec_command", "shell", "shell_command", "Bash"}:
+        if not isinstance(data, dict):
+            data = {"command": str(data)}
+        command = data.get("cmd", data.get("command", ""))
+        if isinstance(command, list):
+            command = shlex.join(str(c) for c in command)
+        calls = [("Bash", {**data, "command": command})]
+        try:
+            words = shlex.split(command)
+        except ValueError:
+            words = []
+        # `cat файл` без подстановок — это чтение файла: его видит read-repeat-guard
+        if words and words[0] == "cat" and all(not re.search(r"[$`|;&<>*?\n]", w) for w in words[1:]):
+            calls += [("Read", {"file_path": p}) for p in words[1:] if not p.startswith("-")]
+        return calls
+    return [(name or "", data if isinstance(data, dict) else {"input": data})]
+
+
+def convert_transcript(source, directory):
+    """Запись разговора Codex → копия в формате Claude; уже Claude — как есть."""
+    if not source or not Path(source).is_file():
+        return ""
+    records = []
+    for line in Path(source).read_text(errors="replace").splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if row.get("type") in {"user", "assistant"} and "message" in row:
+            records.append(row)
+            continue
+        if row.get("type") != "response_item":
+            continue
+        item = row.get("payload") or {}
+        kind, stamp = item.get("type"), row.get("timestamp")
+        if kind == "message" and item.get("role") in {"user", "assistant"}:
+            role = item["role"]
+            text = "\n".join(c.get("text", "") for c in item.get("content", [])
+                             if c.get("type") in {"input_text", "output_text", "text"})
+            content = text if role == "user" else [{"type": "text", "text": text}]
+            records.append({"type": role, "timestamp": stamp, "message": {"role": role, "content": content}})
+        elif kind in {"function_call", "custom_tool_call"}:
+            data = item.get("arguments", item.get("input", {}))
+            if isinstance(data, str):
+                try:
+                    data = json.loads(data)
+                except ValueError:
+                    pass
+            uses = [{"type": "tool_use", "id": item.get("call_id", ""), "name": n, "input": i}
+                    for n, i in normalize_calls(item.get("name", ""), data)]
+            records.append({"type": "assistant", "timestamp": stamp, "message": {"role": "assistant", "content": uses}})
+        elif kind in {"function_call_output", "custom_tool_call_output"}:
+            out = item.get("output", "")
+            records.append({"type": "user", "timestamp": stamp, "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": item.get("call_id", ""), "content": out}]}})
+    if not records:
+        return ""
+    target = Path(directory) / "transcript.jsonl"
+    target.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
+    return str(target)
+
+
+def deny(reason):
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": reason}}
+
+
+def run(args, payload):
+    event = payload.get("hook_event_name") or args.event
+    payload["hook_event_name"] = event
+    if event in TOOL_EVENTS:
+        calls = normalize_calls(payload.get("tool_name"), payload.get("tool_input") or {})
+        if args.matcher:
+            calls = [c for c in calls if re.search(args.matcher, c[0])]
+        if not calls:
+            return {}
+    else:
+        calls = [None]
+    script = SCRIPTS / args.script
+    env = dict(os.environ, AGENTS_HARNESS="codex", PYTHONDONTWRITEBYTECODE="1")
+    messages, context = [], []
+    with tempfile.TemporaryDirectory(prefix="token-economy-") as directory:
+        transcript = convert_transcript(payload.get("transcript_path"), directory)
+        for call in calls:
+            data = dict(payload, transcript_path=transcript)
+            if call:
+                data["tool_name"], data["tool_input"] = call
+            proc = subprocess.run([sys.executable, str(script), *args.args], input=json.dumps(data, ensure_ascii=False),
+                                  capture_output=True, text=True, timeout=args.timeout, env=env,
+                                  cwd=payload.get("cwd") or None)
+            if proc.returncode == 2 and event == "PreToolUse":
+                return deny(proc.stderr.strip() or "Программа мода token-economy отказала")
+            if proc.returncode not in (0, 2):
+                messages.append(f"token-economy/{args.script}: сбой, код {proc.returncode}: {proc.stderr.strip()[:500]}")
+                continue
+            try:
+                parsed = json.loads(proc.stdout) if proc.stdout.strip() else {}
+            except ValueError:
+                context.append(proc.stdout.strip())
+                continue
+            specific = parsed.get("hookSpecificOutput") or {}
+            if specific.get("permissionDecision") == "deny":
+                return deny(specific.get("permissionDecisionReason", ""))
+            if specific.get("additionalContext"):
+                context.append(specific["additionalContext"])
+            if parsed.get("systemMessage"):
+                messages.append(parsed["systemMessage"])
+    output = {}
+    if messages:
+        output["systemMessage"] = "\n".join(messages)
+    if context:
+        output["hookSpecificOutput"] = {"hookEventName": event, "additionalContext": "\n".join(context)}
+    return output
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--event", required=True)
+    parser.add_argument("--matcher", default="")
+    parser.add_argument("--timeout", type=float, default=9)
+    parser.add_argument("--script", required=True)
+    parser.add_argument("args", nargs="*")
+    args = parser.parse_args()
+    try:
+        payload = json.load(sys.stdin)
+        output = run(args, payload if isinstance(payload, dict) else {})
+    except Exception as error:  # переходник не должен мешать работе
+        output = {"systemMessage": f"token-economy: сбой переходника Codex: {error}"}
+    if output:
+        print(json.dumps(output, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

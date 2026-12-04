@@ -1,0 +1,16 @@
+{
+  "name": "vladblad-mods-public",
+  "owner": {
+    "name": "vladblad1"
+  },
+  "metadata": {
+    "description": "Открытые моды Claude Code от Vlad Blad: только наши собственные или чужие с нашими переделками."
+  },
+  "plugins": [
+    {
+      "name": "token-economy",
+      "source": "./plugins/token-economy",
+      "description": "Экономия расхода: одна длинная сессия со сжатием на 200 тыс. и заметкой сессии, заслоны на повторное чтение, полные скриншоты и бесконечные циклы, язык ответа после сжатия. Работает и в Codex."
+    }
+  ]
+}
