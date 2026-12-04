@@ -35,8 +35,8 @@ for _stream in (sys.stdout, sys.stderr):  # Windows: русский текст �
         pass
 
 HOME = Path.home()
-CLAUDE_HOME = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude").expanduser()
-CODEX_HOME = Path(os.environ.get("CODEX_HOME") or HOME / ".codex").expanduser()
+CLAUDE_HOME = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude").expanduser().absolute()
+CODEX_HOME = Path(os.environ.get("CODEX_HOME") or HOME / ".codex").expanduser().absolute()
 HERE = Path(__file__).resolve().parent
 MARK = "token-economy/codex/codex-hook.py"
 NOTES = os.environ.get("SESSION_NOTES_DIR", "~/.session-notes")
@@ -66,7 +66,9 @@ def read(path):
 
 
 def backup_write(path, text, dry):
-    """Записать целиком или никак: сначала во временный файл рядом, потом подменить."""
+    """Записать целиком или никак: сначала во временный файл рядом, потом подменить.
+    Ярлык (symlink) не подменяется: пишем в файл, на который он указывает."""
+    path = path.resolve()
     if read(path) == text:
         return
     if dry:
@@ -75,11 +77,16 @@ def backup_write(path, text, dry):
     path.parent.mkdir(parents=True, exist_ok=True)
     backup = Path(str(path) + ".token-economy-backup")
     if path.exists() and not backup.exists():
-        shutil.copy2(path, backup)
+        part = Path(str(backup) + ".part")
+        shutil.copy2(path, part)
+        os.replace(part, backup)
+    mode = path.stat().st_mode & 0o777 if path.exists() else None
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
+        if mode is not None:
+            os.chmod(tmp, mode)
         os.replace(tmp, path)
     except BaseException:
         if os.path.exists(tmp):
@@ -111,20 +118,26 @@ def setup_claude(dry):
 def codex_entries(root):
     adapter = root / "codex/codex-hook.py"
     out = {}
-    python = sys.executable or "python3"
     for event, claude_matcher, codex_matcher, script in CODEX_HOOKS:
         name, *args = script.split()
         slow = name == "session-note.py"  # заметка пишется дольше остальных
-        cmd = [python, adapter.as_posix(), "--event", event, "--timeout", "18" if slow else "9"]
-        if claude_matcher:
-            cmd += ["--matcher", claude_matcher]
-        cmd += ["--script", name, *args]
-        line = subprocess.list2cmdline(cmd) if os.name == "nt" else shlex.join(cmd)
+        # маску Claude переходник берёт сам по имени программы: в команде нет скобок и |
+        tail = ["--event", event, "--timeout", "18" if slow else "9", "--script", name, *args]
+        if os.name == "nt":  # без пути с пробелами: оболочки Windows понимают его по-разному
+            line = subprocess.list2cmdline(["python", adapter.as_posix(), *tail])
+        else:
+            line = shlex.join(["python3", adapter.as_posix(), *tail])
         group = {"hooks": [{"type": "command", "command": line, "timeout": 20 if slow else 10}]}
         if codex_matcher:
             group = {"matcher": codex_matcher, **group}
         out.setdefault(event, []).append(group)
     return out
+
+
+def is_mod(command):
+    """Запись мода: команда запускает переходник мода и передаёт ему --script."""
+    command = str(command).replace("\\", "/")
+    return MARK in command and "--script" in command and "--event" in command
 
 
 def strip_mod(hooks):
@@ -133,7 +146,7 @@ def strip_mod(hooks):
     for event, groups in hooks.items():
         kept = []
         for group in groups:
-            items = [h for h in group.get("hooks", []) if MARK not in str(h.get("command", "")).replace("\\", "/")]
+            items = [h for h in group.get("hooks", []) if not is_mod(h.get("command", ""))]
             if items:
                 kept.append({**group, "hooks": items})
         if kept:
@@ -165,13 +178,16 @@ def setup_codex_notes(config, dry):
     """Дать Codex право писать заметки: папка заметок в sandbox_workspace_write.writable_roots."""
     try:
         import tomllib
-    except ImportError:  # Python до 3.11: проверить файл нечем — правим только простой случай
+    except ImportError:  # Python до 3.11: проверить файл нечем — не трогаем
         tomllib = None
     text = read(config)
     notes = Path(NOTES).expanduser().as_posix()
     manual = f"Codex: допиши в {config}, в [sandbox_workspace_write] writable_roots, папку {notes} сам"
+    if tomllib is None:
+        print("Codex: Python старше 3.11 не умеет проверять config.toml — не трогаю. " + manual)
+        return
     try:
-        current = tomllib.loads(text) if tomllib else None
+        current = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
         print(f"Codex: {config} не читается как TOML — не трогаю. " + manual)
         return
@@ -180,22 +196,18 @@ def setup_codex_notes(config, dry):
     if roots is not None and any(Path(r).expanduser().as_posix() == notes for r in roots if isinstance(r, str)):
         print("Codex: папка заметок уже разрешена")
         return
-    if current is None and notes in text:
-        print("Codex: папка заметок уже разрешена")
-        return
-    if table is None and not re.search(r"^\s*\[\s*sandbox_workspace_write\s*\]", text, re.M):
+    if table is None and "sandbox_workspace_write" not in text and not re.search(r"^\s*\[\s*sandbox_workspace_write\s*\]", text, re.M):
         new = text.rstrip("\n") + ("\n\n" if text.strip() else "") + \
-            f"[sandbox_workspace_write]\nwritable_roots = [{json.dumps(notes)}]\n"
+            f"[sandbox_workspace_write]\nwritable_roots = [{json.dumps(notes, ensure_ascii=False)}]\n"
     else:
         print(manual)
         return
-    if tomllib:
-        try:
-            roots = tomllib.loads(new)["sandbox_workspace_write"]["writable_roots"]
-            assert notes in roots
-        except (tomllib.TOMLDecodeError, KeyError, AssertionError):
-            print("Codex: правка config.toml не прошла проверку — не трогаю. " + manual)
-            return
+    try:
+        roots = tomllib.loads(new)["sandbox_workspace_write"]["writable_roots"]
+        assert notes in roots
+    except (tomllib.TOMLDecodeError, KeyError, AssertionError):
+        print("Codex: правка config.toml не прошла проверку — не трогаю. " + manual)
+        return
     backup_write(config, new, dry)
     print(f"Codex: разрешил писать заметки в {notes}")
 

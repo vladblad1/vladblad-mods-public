@@ -186,7 +186,7 @@ def cleanup(session=None):
     try:
         for name in os.listdir(NOTES_DIR):
             p = os.path.join(NOTES_DIR, name)
-            if p in mine or not OWN_FILE.match(name):
+            if p in mine or not OWN_FILE.fullmatch(name):
                 continue
             try:
                 if os.path.isfile(p) and not os.path.islink(p) and os.path.getmtime(p) < old:

@@ -20,7 +20,7 @@
 
 ### Установка — для Claude, который будет ставить
 
-Нужен Python 3.8+ (`python3` в терминале). На Windows: поставить Python с python.org, в PowerShell проверить `python3 --version`; если команды нет — поправить `python3` на `python` в `hooks/hooks.json` своей копии и запускать установщик через `python`. Для Codex установщик сам записывает полный путь к Python, которым его запустили.
+Нужен Python 3.8+ (`python3` в терминале). На Windows: поставить Python с python.org, в PowerShell проверить `python3 --version`; если команды нет — поправить `python3` на `python` в `hooks/hooks.json` своей копии и запускать установщик через `python`. Для Codex установщик пишет `python3` (на Windows — `python`).
 
 1. В Claude Code, на уровне пользователя (для всех проектов):
    ```
@@ -50,7 +50,7 @@
 ```
 /plugin uninstall token-economy@vladblad-mods-public
 ```
-и `setup.py --remove` — уберёт записи мода из Codex. Сжатие на 200 тыс. и разрешения на папку заметок останутся в настройках Claude; их можно убрать вручную (`autoCompactWindow` и `permissions.allow` в `~/.claude/settings.json`) или вернуть копию `settings.json.token-economy-backup`.
+и `setup.py --remove` — уберёт записи мода из Codex. Сжатие на 200 тыс. и разрешения на папку заметок останутся в настройках Claude; их можно убрать вручную (`autoCompactWindow` и `permissions.allow` в `~/.claude/settings.json`) (в папке `CLAUDE_CONFIG_DIR`, если она задана). Копию `settings.json.token-economy-backup` целиком не возвращать: она стёрла бы настройки, сделанные после установки.
 
 ### Настройка
 

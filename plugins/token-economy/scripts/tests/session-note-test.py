@@ -28,7 +28,7 @@ def transcript(user_texts, tokens=0, when=None, boundary_after=False):
 
 
 def run(payload):
-    r = subprocess.run([sys.executable, HOOK], input=json.dumps(payload), capture_output=True, text=True, env=ENV)
+    r = subprocess.run([sys.executable, HOOK], input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", env=ENV)
     return r.returncode, r.stdout
 
 
@@ -139,9 +139,9 @@ checks.append(("заметка старше 14 суток удаляется", o
 checks.append(("старый чужой документ в папке заметок не удаляется", os.path.exists(doc), True))
 checks.append(("чужой файл и заметка текущей сессии не удаляются", os.path.exists(foreign) and os.path.exists(note_path("i")), True))
 checks.append(("мусор на входе — код 0", subprocess.run([sys.executable, HOOK], input="не json",
-                                                         capture_output=True, text=True, env=ENV).returncode, 0))
+                                                         capture_output=True, text=True, encoding="utf-8", env=ENV).returncode, 0))
 checks.append(("JSON-список на входе — код 0", subprocess.run([sys.executable, HOOK], input="[1]",
-                                                               capture_output=True, text=True, env=ENV).returncode, 0))
+                                                               capture_output=True, text=True, encoding="utf-8", env=ENV).returncode, 0))
 checks.append(("нет файла переписки — код 0, молчит",
                run({"hook_event_name": "SessionStart", "source": "compact", "transcript_path": "/nonexistent", "session_id": "z"}), (0, "")))
 

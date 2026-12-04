@@ -22,7 +22,7 @@ CASES = [
 bad = 0
 for tool, inp, want in CASES:
     r = subprocess.run([sys.executable, HOOK], input=json.dumps({"tool_name": tool, "tool_input": inp}),
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8")
     if r.returncode != want:
         bad += 1
         print(f"ПРОВАЛ {tool} {inp} → {r.returncode}, ждал {want}")

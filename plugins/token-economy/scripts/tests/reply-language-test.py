@@ -16,7 +16,7 @@ def transcript(*user_texts):
 
 def note(path, source="compact"):
     r = subprocess.run([sys.executable, HOOK], input=json.dumps({"transcript_path": path, "source": source}),
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8")
     return r.stdout
 
 

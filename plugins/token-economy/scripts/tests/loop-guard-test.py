@@ -41,7 +41,7 @@ ALLOW = [
 
 def run(cmd, tool="Bash"):
     r = subprocess.run([sys.executable, str(HOOK)], input=json.dumps({"tool_name": tool, "tool_input": {"command": cmd}}),
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8")
     return r.returncode
 
 

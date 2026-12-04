@@ -31,6 +31,12 @@ for _stream in (sys.stdin, sys.stdout, sys.stderr):  # Windows: русский �
         pass
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
+# Маски Claude по программе: в команде их нет, чтобы скобки и | не ломала оболочка Windows
+MATCHERS = {
+    "read-repeat-guard.py": "^Read$",
+    "loop-guard.py": "^Bash$",
+    "screenshot-guard.py": "mcp__.*__(computer|browser_batch|app_screenshot|computer_batch|app_batch)",
+}
 TOOL_EVENTS = {"PreToolUse", "PostToolUse"}
 
 
@@ -49,7 +55,7 @@ def normalize_calls(name, data):
         except ValueError:
             words = []
         # `cat файл` без подстановок — это чтение файла: его видит read-repeat-guard
-        if words and words[0] == "cat" and not re.search(r"[\n\r]", command) and all(not re.search(r"[$`|;&<>*?\n]", w) for w in words[1:]):
+        if words and words[0] == "cat" and not re.search(r"[\n\r]", command.strip()) and all(not re.search(r"[$`|;&<>*?\n]", w) for w in words[1:]):
             calls += [("Read", {"file_path": p}) for p in words[1:] if not p.startswith("-")]
         return calls
     return [(name or "", data if isinstance(data, dict) else {"input": data})]
@@ -109,8 +115,9 @@ def run(args, payload):
     payload["hook_event_name"] = event
     if event in TOOL_EVENTS:
         calls = normalize_calls(payload.get("tool_name"), payload.get("tool_input") or {})
-        if args.matcher:
-            calls = [c for c in calls if re.search(args.matcher, c[0])]
+        matcher = args.matcher or MATCHERS.get(args.script, "")
+        if matcher:
+            calls = [c for c in calls if re.search(matcher, c[0])]
         if not calls:
             return {}
     else:

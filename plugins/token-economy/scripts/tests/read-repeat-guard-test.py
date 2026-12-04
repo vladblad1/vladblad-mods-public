@@ -10,7 +10,7 @@ def run(mode, **kw):
     d = {"session_id": "s1", "tool_name": "Read", "tool_input": {"file_path": f}}
     d.update(kw)
     return subprocess.run([sys.executable, HOOK, mode], input=json.dumps(d), env=env,
-                          capture_output=True, text=True).returncode
+                          capture_output=True, text=True, encoding="utf-8").returncode
 
 checks = []
 checks.append(("первое чтение проходит", run("pre"), 0))
