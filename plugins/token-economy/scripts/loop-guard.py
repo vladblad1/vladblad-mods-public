@@ -18,6 +18,12 @@ import json
 import re
 import sys
 
+for _stream in (sys.stdin, sys.stdout, sys.stderr):  # Windows: русский текст не должен ронять программу
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
 LOOP = re.compile(
     r"\buntil\b[\s\S]*?\bdo\b"
     r"|\bwhile\s+(?:true\b|:\s*[;\n]|!|sleep\b|\[\s*1\s*\]|\(\(\s*1\s*\)\))[\s\S]*?\bdo\b")

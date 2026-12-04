@@ -26,8 +26,15 @@ import datetime
 import importlib.util
 import json
 import os
+import re
 import sys
 import time
+
+for _stream in (sys.stdin, sys.stdout, sys.stderr):  # Windows: русский текст не должен ронять программу
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
 
 
 def _int(name, default):
@@ -70,7 +77,7 @@ def paths(session):
     return base + ".md", base + ".words.md", base + ".state.json"
 
 
-def vlad_texts(transcript_path):
+def user_texts(transcript_path):
     """Собственные слова пользователя по порядку: список (время в секундах или 0, текст)."""
     out = []
     try:
@@ -84,7 +91,7 @@ def vlad_texts(transcript_path):
                 line = raw.decode("utf-8", "ignore")
                 try:
                     e = json.loads(line)
-                    t = _rl.is_vlad_text(e)
+                    t = _rl.is_user_text(e)
                 except Exception:
                     continue
                 if not t:
@@ -142,7 +149,7 @@ def context_tokens(transcript_path, base_bytes=0):
 
 def load_state(p):
     try:
-        with open(p) as f:
+        with open(p, encoding="utf-8") as f:
             s = json.load(f)
         return s if isinstance(s, dict) else {}
     except Exception:
@@ -153,7 +160,7 @@ def save_state(p, s):
     try:
         os.makedirs(NOTES_DIR, exist_ok=True)
         tmp = p + ".tmp%d" % os.getpid()
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(s, f)
         os.replace(tmp, p)
     except OSError:
@@ -162,10 +169,14 @@ def save_state(p, s):
 
 def read_note(p):
     try:
-        with open(p, errors="ignore") as f:
+        with open(p, encoding="utf-8", errors="ignore") as f:
             return f.read().strip()
     except OSError:
         return ""
+
+
+# Свои файлы: имя сессии (Claude и Codex дают UUID) + .md / .words.md / .state.json.
+OWN_FILE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(\.words\.md|\.state\.json|\.md)$")
 
 
 def cleanup(session=None):
@@ -175,7 +186,7 @@ def cleanup(session=None):
     try:
         for name in os.listdir(NOTES_DIR):
             p = os.path.join(NOTES_DIR, name)
-            if p in mine or not name.endswith((".words.md", ".state.json", ".md")):
+            if p in mine or not OWN_FILE.match(name):
                 continue
             try:
                 if os.path.isfile(p) and not os.path.islink(p) and os.path.getmtime(p) < old:
@@ -192,7 +203,7 @@ def say(event, text):
 
 
 def on_prompt(data, path):
-    if not _rl.is_vlad_text({"type": "user", "message": {"content": data.get("prompt")}}):
+    if not _rl.is_user_text({"type": "user", "message": {"content": data.get("prompt")}}):
         return
     note_p, _, state_p = paths(data.get("session_id"))
     state = load_state(state_p)
@@ -211,7 +222,7 @@ def on_prompt(data, path):
             mtime = os.path.getmtime(note_p)
         except OSError:
             mtime = 0
-        stale = sum(1 for ts, _ in vlad_texts(path) if ts > mtime)
+        stale = sum(1 for ts, _ in user_texts(path) if ts > mtime)
     near = tokens >= NEAR_TOKENS and not state.get("near") and (not note or stale > 0)
     due = (not note or stale >= STALE_REPLIES) and (not last or tokens - last >= STEP_TOKENS)
     if not (near or due):
@@ -233,7 +244,7 @@ def on_prompt(data, path):
 
 
 def on_precompact(data, path):
-    texts = vlad_texts(path)
+    texts = user_texts(path)
     _, words_p, state_p = paths(data.get("session_id"))
     if not texts:
         # Слов пользователя в хвосте нет: фоновый запуск — молчим; а сессия, где программа уже работала,
@@ -256,7 +267,7 @@ def on_precompact(data, path):
         lines.append("%d. %s" % (i, t))
     try:
         os.makedirs(NOTES_DIR, exist_ok=True)
-        with open(words_p, "w") as f:
+        with open(words_p, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
     except OSError:
         return
@@ -272,7 +283,7 @@ def on_precompact(data, path):
 
 
 def on_compacted(data, path):
-    if not vlad_texts(path):
+    if not user_texts(path):
         return
     note_p, words_p, state_p = paths(data.get("session_id"))
     count = int(load_state(state_p).get("compactions") or 0)

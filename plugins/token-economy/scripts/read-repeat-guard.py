@@ -22,6 +22,12 @@ import os
 import sys
 import time
 
+for _stream in (sys.stdin, sys.stdout, sys.stderr):  # Windows: русский текст не должен ронять программу
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
 STATE_DIR = os.path.expanduser(os.environ.get("READ_GUARD_STATE",
                                               "~/.claude/state/read-guard"))
 MAX_AGE = 2 * 86400

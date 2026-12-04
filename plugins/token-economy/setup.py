@@ -10,7 +10,8 @@
      (sandbox_workspace_write.writable_roots в ~/.codex/config.toml);
   3. ищет в CLAUDE.md и AGENTS.md старое правило «переезжать в новую сессию» и печатает,
      где оно, — само не правит.
-Перед каждой правкой файла кладёт копию рядом: <файл>.token-economy-backup.
+Перед первой правкой файла кладёт копию рядом: <файл>.token-economy-backup (повторные запуски
+её не перезаписывают). Папки настроек берёт из CLAUDE_CONFIG_DIR и CODEX_HOME, если они заданы.
 
     python3 setup.py            # поставить или обновить
     python3 setup.py --check    # только показать, что будет сделано
@@ -22,10 +23,20 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
+for _stream in (sys.stdout, sys.stderr):  # Windows: русский текст не должен ронять программу
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
 HOME = Path.home()
+CLAUDE_HOME = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude").expanduser()
+CODEX_HOME = Path(os.environ.get("CODEX_HOME") or HOME / ".codex").expanduser()
 HERE = Path(__file__).resolve().parent
 MARK = "token-economy/codex/codex-hook.py"
 NOTES = os.environ.get("SESSION_NOTES_DIR", "~/.session-notes")
@@ -46,23 +57,39 @@ CODEX_HOOKS = [
 
 def plugin_root():
     """Папка мода с постоянным адресом: копия каталога Claude, иначе там, где лежит этот файл."""
-    stable = HOME / ".claude/plugins/marketplaces/vladblad-mods-public/plugins/token-economy"
+    stable = CLAUDE_HOME / "plugins/marketplaces/vladblad-mods-public/plugins/token-economy"
     return stable if (stable / "codex/codex-hook.py").is_file() else HERE
 
 
+def read(path):
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
 def backup_write(path, text, dry):
+    """Записать целиком или никак: сначала во временный файл рядом, потом подменить."""
+    if read(path) == text:
+        return
     if dry:
         print(f"  [проба] записал бы {path}")
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        shutil.copy2(path, str(path) + ".token-economy-backup")
-    path.write_text(text)
+    backup = Path(str(path) + ".token-economy-backup")
+    if path.exists() and not backup.exists():
+        shutil.copy2(path, backup)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def setup_claude(dry):
-    path = HOME / ".claude/settings.json"
-    data = json.loads(path.read_text()) if path.exists() else {}
+    path = CLAUDE_HOME / "settings.json"
+    data = json.loads(read(path) or "{}")
     changed = []
     if data.get("autoCompactWindow") != 200000:
         data["autoCompactWindow"] = 200000
@@ -84,13 +111,16 @@ def setup_claude(dry):
 def codex_entries(root):
     adapter = root / "codex/codex-hook.py"
     out = {}
+    python = sys.executable or "python3"
     for event, claude_matcher, codex_matcher, script in CODEX_HOOKS:
         name, *args = script.split()
-        cmd = ["python3", str(adapter), "--event", event]
+        slow = name == "session-note.py"  # заметка пишется дольше остальных
+        cmd = [python, adapter.as_posix(), "--event", event, "--timeout", "18" if slow else "9"]
         if claude_matcher:
             cmd += ["--matcher", claude_matcher]
         cmd += ["--script", name, *args]
-        group = {"hooks": [{"type": "command", "command": shlex.join(cmd), "timeout": 10}]}
+        line = subprocess.list2cmdline(cmd) if os.name == "nt" else shlex.join(cmd)
+        group = {"hooks": [{"type": "command", "command": line, "timeout": 20 if slow else 10}]}
         if codex_matcher:
             group = {"matcher": codex_matcher, **group}
         out.setdefault(event, []).append(group)
@@ -103,7 +133,7 @@ def strip_mod(hooks):
     for event, groups in hooks.items():
         kept = []
         for group in groups:
-            items = [h for h in group.get("hooks", []) if MARK not in h.get("command", "")]
+            items = [h for h in group.get("hooks", []) if MARK not in str(h.get("command", "")).replace("\\", "/")]
             if items:
                 kept.append({**group, "hooks": items})
         if kept:
@@ -112,12 +142,12 @@ def strip_mod(hooks):
 
 
 def setup_codex(dry, remove):
-    base = HOME / ".codex"
+    base = CODEX_HOME
     if not base.is_dir():
-        print("Codex: папки ~/.codex нет — пропускаю")
+        print(f"Codex: папки {base} нет — пропускаю")
         return
     path = base / "hooks.json"
-    data = json.loads(path.read_text()) if path.exists() and path.read_text().strip() else {"hooks": {}}
+    data = json.loads(read(path).strip() or '{"hooks": {}}')
     hooks = strip_mod(data.get("hooks") or {})
     if not remove:
         for event, groups in codex_entries(plugin_root()).items():
@@ -128,27 +158,56 @@ def setup_codex(dry, remove):
           f"Codex: записи мода поставлены ({len(CODEX_HOOKS)} программ) — при первом запуске Codex попросит их одобрить")
     if remove:
         return
-    config = base / "config.toml"
-    text = config.read_text() if config.exists() else ""
-    notes = str(Path(NOTES).expanduser())
-    if notes in text:
+    setup_codex_notes(base / "config.toml", dry)
+
+
+def setup_codex_notes(config, dry):
+    """Дать Codex право писать заметки: папка заметок в sandbox_workspace_write.writable_roots."""
+    try:
+        import tomllib
+    except ImportError:  # Python до 3.11: проверить файл нечем — правим только простой случай
+        tomllib = None
+    text = read(config)
+    notes = Path(NOTES).expanduser().as_posix()
+    manual = f"Codex: допиши в {config}, в [sandbox_workspace_write] writable_roots, папку {notes} сам"
+    try:
+        current = tomllib.loads(text) if tomllib else None
+    except tomllib.TOMLDecodeError:
+        print(f"Codex: {config} не читается как TOML — не трогаю. " + manual)
+        return
+    table = (current or {}).get("sandbox_workspace_write")
+    roots = table.get("writable_roots") if isinstance(table, dict) else None
+    if roots is not None and any(Path(r).expanduser().as_posix() == notes for r in roots if isinstance(r, str)):
         print("Codex: папка заметок уже разрешена")
-    elif re.search(r"^\[sandbox_workspace_write\]", text, re.M):
-        print(f"Codex: в config.toml уже есть [sandbox_workspace_write] — допиши в writable_roots папку {notes} сам")
+        return
+    if current is None and notes in text:
+        print("Codex: папка заметок уже разрешена")
+        return
+    if table is None and not re.search(r"^\s*\[\s*sandbox_workspace_write\s*\]", text, re.M):
+        new = text.rstrip("\n") + ("\n\n" if text.strip() else "") + \
+            f"[sandbox_workspace_write]\nwritable_roots = [{json.dumps(notes)}]\n"
     else:
-        block = f'\n[sandbox_workspace_write]\nwritable_roots = ["{notes}"]\n'
-        backup_write(config, text.rstrip("\n") + "\n" + block, dry)
-        print(f"Codex: разрешил писать заметки в {notes}")
+        print(manual)
+        return
+    if tomllib:
+        try:
+            roots = tomllib.loads(new)["sandbox_workspace_write"]["writable_roots"]
+            assert notes in roots
+        except (tomllib.TOMLDecodeError, KeyError, AssertionError):
+            print("Codex: правка config.toml не прошла проверку — не трогаю. " + manual)
+            return
+    backup_write(config, new, dry)
+    print(f"Codex: разрешил писать заметки в {notes}")
 
 
 def find_old_rules():
     """Старое правило «переезжать в новую сессию» спорит с модом: показать, где оно."""
     pattern = re.compile(r"(нов(ую|ой) сесси|new session|handoff|хендофф|переезд)", re.I)
-    places = [HOME / ".claude/CLAUDE.md", HOME / ".codex/AGENTS.md", Path.cwd() / "CLAUDE.md", Path.cwd() / "AGENTS.md"]
+    places = [CLAUDE_HOME / "CLAUDE.md", CODEX_HOME / "AGENTS.md", Path.cwd() / "CLAUDE.md", Path.cwd() / "AGENTS.md"]
     found = []
     for path in places:
         if path.is_file():
-            for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+            for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
                 if pattern.search(line):
                     found.append(f"  {path}:{number}: {line.strip()[:160]}")
     if found:

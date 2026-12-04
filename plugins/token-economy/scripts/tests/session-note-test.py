@@ -128,11 +128,15 @@ json.dump({"last": 90000}, open(os.path.join(NOTES, "nw.state.json"), "w"))
 run({"hook_event_name": "PreCompact", "transcript_path": bg, "session_id": "nw"})
 checks.append(("перед сжатием без слов пользователя в хвосте — сжатие всё равно запоминается",
                json.load(open(os.path.join(NOTES, "nw.state.json"))).get("base_bytes", 0) > 0, True))
-old = os.path.join(NOTES, "old.md")
+old = os.path.join(NOTES, "0c1d2e3f-0000-4000-8000-123456789abc.md")
 open(old, "w").write("x")
 os.utime(old, (time.time() - 20 * 86400,) * 2)
+doc = os.path.join(NOTES, "my-old-doc.md")  # не заметка сессии: имя не UUID
+open(doc, "w").write("x")
+os.utime(doc, (time.time() - 20 * 86400,) * 2)
 run({"hook_event_name": "PreCompact", "transcript_path": pre2, "session_id": "i"})
 checks.append(("заметка старше 14 суток удаляется", os.path.exists(old), False))
+checks.append(("старый чужой документ в папке заметок не удаляется", os.path.exists(doc), True))
 checks.append(("чужой файл и заметка текущей сессии не удаляются", os.path.exists(foreign) and os.path.exists(note_path("i")), True))
 checks.append(("мусор на входе — код 0", subprocess.run([sys.executable, HOOK], input="не json",
                                                          capture_output=True, text=True, env=ENV).returncode, 0))

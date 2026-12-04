@@ -13,16 +13,22 @@
 
     python3 reply-language.py              # как программа после сжатия (JSON на входе)
 
-Функцию is_vlad_text (собственные слова пользователя) берёт session-note.py.
+Функцию is_user_text (собственные слова пользователя) берёт session-note.py.
 Проверка — tests/reply-language-test.py.
 """
 import json
 import re
 import sys
 
+for _stream in (sys.stdin, sys.stdout, sys.stderr):  # Windows: русский текст не должен ронять программу
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
 SERVICE = ("This session is being continued", "Stop hook feedback", "[Your previous response",
            "Another Claude session", "Base directory for this skill", "[Request interrupted",
-           "Caveat:")
+           "Caveat:", "# AGENTS.md instructions", "<environment_context>", "<user_instructions>")
 PASTED = re.compile(r"<pasted_content[^>]*>.*?</pasted_content[^>]*>", re.S)
 
 
@@ -42,7 +48,7 @@ def letters_lang(text):
     return "ru"
 
 
-def is_vlad_text(entry):
+def is_user_text(entry):
     """Текст реплики, если это собственные слова пользователя, иначе None."""
     if entry.get("type") != "user" or entry.get("isSidechain") or entry.get("isMeta") \
             or entry.get("isCompactSummary"):
@@ -59,17 +65,17 @@ def is_vlad_text(entry):
     return c
 
 
-def vlad_lang(transcript_path):
+def user_lang(transcript_path):
     """Язык последних собственных слов пользователя в записи разговора; не нашлось — 'ru'."""
     last = None
     try:
-        with open(transcript_path, errors="ignore") as f:
+        with open(transcript_path, encoding="utf-8", errors="ignore") as f:
             for line in f:
                 try:
                     e = json.loads(line)
                 except Exception:
                     continue
-                t = is_vlad_text(e)
+                t = is_user_text(e)
                 if t:
                     lang = letters_lang(t)
                     if lang:
@@ -86,7 +92,7 @@ def main():
         return 0
     if data.get("source") not in (None, "compact"):
         return 0
-    if vlad_lang(data.get("transcript_path") or "") == "en":
+    if user_lang(data.get("transcript_path") or "") == "en":
         note = ("Переписку сжали. Последние собственные слова пользователя — по-английски: "
                 "отвечай ему по-английски (правило: язык ответа — язык его собственных слов).")
     else:

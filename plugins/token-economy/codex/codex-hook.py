@@ -24,6 +24,12 @@ import sys
 import tempfile
 from pathlib import Path
 
+for _stream in (sys.stdin, sys.stdout, sys.stderr):  # Windows: русский текст не должен ронять программу
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 TOOL_EVENTS = {"PreToolUse", "PostToolUse"}
 
@@ -43,7 +49,7 @@ def normalize_calls(name, data):
         except ValueError:
             words = []
         # `cat файл` без подстановок — это чтение файла: его видит read-repeat-guard
-        if words and words[0] == "cat" and all(not re.search(r"[$`|;&<>*?\n]", w) for w in words[1:]):
+        if words and words[0] == "cat" and not re.search(r"[\n\r]", command) and all(not re.search(r"[$`|;&<>*?\n]", w) for w in words[1:]):
             calls += [("Read", {"file_path": p}) for p in words[1:] if not p.startswith("-")]
         return calls
     return [(name or "", data if isinstance(data, dict) else {"input": data})]
@@ -54,7 +60,7 @@ def convert_transcript(source, directory):
     if not source or not Path(source).is_file():
         return ""
     records = []
-    for line in Path(source).read_text(errors="replace").splitlines():
+    for line in Path(source).read_text(encoding="utf-8", errors="replace").splitlines():
         try:
             row = json.loads(line)
         except ValueError:
@@ -89,7 +95,7 @@ def convert_transcript(source, directory):
     if not records:
         return ""
     target = Path(directory) / "transcript.jsonl"
-    target.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
+    target.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records), encoding="utf-8")
     return str(target)
 
 
@@ -119,7 +125,8 @@ def run(args, payload):
             if call:
                 data["tool_name"], data["tool_input"] = call
             proc = subprocess.run([sys.executable, str(script), *args.args], input=json.dumps(data, ensure_ascii=False),
-                                  capture_output=True, text=True, timeout=args.timeout, env=env,
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  timeout=args.timeout, env=env,
                                   cwd=payload.get("cwd") or None)
             if proc.returncode == 2 and event == "PreToolUse":
                 return deny(proc.stderr.strip() or "Программа мода token-economy отказала")
