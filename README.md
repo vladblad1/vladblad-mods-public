@@ -16,7 +16,7 @@
 
 ### Что работает в Codex
 
-В Codex через переходник `codex/codex-hook.py` работают программы-проверки: `read-repeat-guard` (повторное `cat <файл>`), `loop-guard`, `screenshot-guard`, заметка сессии и напоминание о языке после сжатия. Порог сжатия на 200 тыс. и навыки — только в Claude Code: у Codex своё сжатие и свои настройки.
+В Codex через переходник `codex/codex-hook.py` работают программы-проверки: `read-repeat-guard` (повторное `cat <файл>`), `loop-guard`, `screenshot-guard`, заметка сессии и напоминание о языке после сжатия. Навыки установщик ставит ярлыками в `~/.agents/skills` (одноимённый навык не от мода не трогает). Порог сжатия на 200 тыс. — только в Claude Code: у Codex своё сжатие.
 
 ### Установка — для Claude, который будет ставить
 
@@ -39,6 +39,16 @@
 
 Проверка, что работает: попросить Claude прочитать один и тот же файл два раза подряд — второе чтение должно получить отказ `read-repeat-guard`.
 
+### Установка только в Codex (без Claude Code)
+
+Codex ставит сам. Отправить ему одним сообщением:
+
+```
+Поставь мод token-economy: склонируй https://github.com/vladblad1/vladblad-mods-public в папку ~/vladblad-mods-public и запусти её установщик plugins/token-economy/setup.py через python3 (на Windows — python). Папку не удаляй: программы мода запускаются из неё.
+```
+
+Установщик сам пропустит настройки Claude Code, если Claude Code не стоит. На Windows без права создавать ярлыки навыки ставятся копией — после обновления снова запустить `setup.py`. Потом один раз запустить Codex в терминале командой `codex`: он покажет «Hooks need review» — выбрать «2. Trust all and continue». Без этого программы мода не работают, в том числе в приложении. Обновление: `git -C ~/vladblad-mods-public pull` и снова `setup.py`.
+
 ### Обновление
 
 ```
@@ -51,7 +61,7 @@
 ```
 /plugin uninstall token-economy@vladblad-mods-public
 ```
-и `setup.py --remove` — уберёт записи мода из Codex. Сжатие на 200 тыс. и разрешения на папку заметок останутся в настройках Claude; их можно убрать вручную (`autoCompactWindow` и `permissions.allow` в `~/.claude/settings.json`) (в папке `CLAUDE_CONFIG_DIR`, если она задана). Копию `settings.json.token-economy-backup` целиком не возвращать: она стёрла бы настройки, сделанные после установки.
+и `setup.py --remove` — уберёт записи и навыки мода из Codex; разрешение писать в папку заметок в `~/.codex/config.toml` останется. Сжатие на 200 тыс. и разрешения на папку заметок останутся в настройках Claude; их можно убрать вручную (`autoCompactWindow` и `permissions.allow` в `~/.claude/settings.json`) (в папке `CLAUDE_CONFIG_DIR`, если она задана). Копию `settings.json.token-economy-backup` целиком не возвращать: она стёрла бы настройки, сделанные после установки.
 
 ### Настройка
 

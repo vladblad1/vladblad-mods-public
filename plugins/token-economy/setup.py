@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Установка мода token-economy: то, что сам мод поставить не может.
 
-Мод в Claude Code приносит программы и навыки, но не меняет общие настройки. Этот
+Мод в Claude Code приносит программы и навыки, но не меняет общие настройки. Без Claude Code
+(только Codex) установщик запускают из скачанной копии хранилища: её не удалять. Этот
 установщик (запускать один раз и после каждого обновления мода):
-  1. ~/.claude/settings.json: autoCompactWindow = 200000 (сжатие переписки на 200 тыс.)
+  1. ~/.claude/settings.json (если папки ~/.claude нет — пропускает): autoCompactWindow = 200000 (сжатие переписки на 200 тыс.)
      и разрешение писать заметки (Edit и Read) сессии в папку заметок без вопроса;
   2. Codex (если есть ~/.codex): подключает те же программы в ~/.codex/hooks.json через
      переходник codex/codex-hook.py и даёт Codex право писать в папку заметок
-     (sandbox_workspace_write.writable_roots в ~/.codex/config.toml);
+     (sandbox_workspace_write.writable_roots в ~/.codex/config.toml) и ставит навыки мода
+     ярлыками в ~/.agents/skills (одноимённый навык не от мода не трогает);
   3. ищет в CLAUDE.md и AGENTS.md старое правило «переезжать в новую сессию» и печатает,
      где оно, — само не правит.
 Перед первой правкой файла кладёт копию рядом: <файл>.token-economy-backup (повторные запуски
@@ -15,7 +17,7 @@
 
     python3 setup.py            # поставить или обновить
     python3 setup.py --check    # только показать, что будет сделано
-    python3 setup.py --remove   # убрать записи мода из Codex (настройки Claude не трогает)
+    python3 setup.py --remove   # убрать записи и навыки мода из Codex (настройки Claude не трогает)
 """
 import argparse
 import json
@@ -109,6 +111,10 @@ def backup_write(path, text, dry):
 
 
 def setup_claude(dry):
+    # ~/.claude/state создаёт и сам мод в Codex — Claude Code узнаём по его настройкам или модам
+    if not (CLAUDE_HOME / "settings.json").exists() and not (CLAUDE_HOME / "plugins").is_dir():
+        print(f"Claude Code не найден в {CLAUDE_HOME} — пропускаю")
+        return
     path = CLAUDE_HOME / "settings.json"
     data = json.loads(read(path) or "{}")
     changed = []
@@ -178,7 +184,9 @@ def strip_mod(hooks):
 def setup_codex(dry, remove):
     base = CODEX_HOME
     if not base.is_dir():
-        print(f"Codex: папки {base} нет — пропускаю")
+        if remove:
+            setup_codex_skills(dry, remove)
+        print(f"Codex: папки {base} нет — пропускаю (сначала запусти Codex один раз, потом этот установщик)")
         return
     path = base / "hooks.json"
     data = json.loads(read(path).strip() or '{"hooks": {}}')
@@ -190,9 +198,65 @@ def setup_codex(dry, remove):
     backup_write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n", dry)
     print("Codex: записи мода убраны" if remove else
           f"Codex: записи мода поставлены ({len(CODEX_HOOKS)} программ) — при первом запуске Codex попросит их одобрить")
+    setup_codex_skills(dry, remove)
     if remove:
         return
     setup_codex_notes(base / "config.toml", dry)
+
+
+SKILL_MARK = ".token-economy-skill"  # метка в папке навыка, скопированной вместо ярлыка (Windows)
+
+
+def is_mod_skill(link):
+    """Навык ставил мод: ярлык ведёт в skills мода из vladblad-mods-public или папка с меткой мода."""
+    if link.is_symlink():
+        try:
+            target = Path(os.readlink(link)).as_posix()
+        except OSError:
+            return False
+        return "vladblad-mods-public/plugins/token-economy/skills/" in target or \
+            Path(os.path.realpath(link)).parent == (plugin_root() / "skills").resolve()
+    return link.is_dir() and (link / SKILL_MARK).is_file()
+
+
+def drop(link):
+    if link.is_symlink() or link.is_file():
+        link.unlink()
+    else:
+        shutil.rmtree(link)
+
+
+def setup_codex_skills(dry, remove):
+    """Навыки мода для Codex: ярлыки в ~/.agents/skills. Чужую папку или чужой ярлык с тем же именем не трогаем."""
+    base = HOME / ".agents/skills"
+    if remove:  # все навыки мода, в том числе убранные из новой версии
+        for link in sorted(base.iterdir()) if base.is_dir() else []:
+            if is_mod_skill(link):
+                if not dry:
+                    drop(link)
+                print(f"Codex: навык {link.name} убран")
+        return
+    source = plugin_root() / "skills"
+    for skill in sorted(p.name for p in source.iterdir() if (p / "SKILL.md").is_file()):
+        link, want = base / skill, (source / skill).resolve()
+        if link.exists() or link.is_symlink():
+            if not is_mod_skill(link):
+                print(f"Codex: навык {skill} уже есть в {base} (не от мода) — не трогаю")
+                continue
+            if link.is_symlink() and Path(os.path.realpath(link)) == want:
+                continue
+        if dry:
+            print(f"  [проба] поставил бы навык {skill} в {base}")
+            continue
+        base.mkdir(parents=True, exist_ok=True)
+        if link.exists() or link.is_symlink():
+            drop(link)  # Windows не даёт подменить ярлык папки переименованием
+        try:
+            link.symlink_to(want, target_is_directory=True)
+        except OSError:  # Windows без прав на ярлыки: копия с меткой, обновляется повторным запуском
+            shutil.copytree(want, link)
+            (link / SKILL_MARK).write_text("ставит и убирает setup.py мода token-economy\n", encoding="utf-8")
+        print(f"Codex: навык {skill} поставлен")
 
 
 def setup_codex_notes(config, dry):
