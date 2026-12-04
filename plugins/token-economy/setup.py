@@ -4,7 +4,7 @@
 Мод в Claude Code приносит программы и навыки, но не меняет общие настройки. Этот
 установщик (запускать один раз и после каждого обновления мода):
   1. ~/.claude/settings.json: autoCompactWindow = 200000 (сжатие переписки на 200 тыс.)
-     и разрешение писать заметки сессии в папку заметок без вопроса;
+     и разрешение писать заметки (Edit и Read) сессии в папку заметок без вопроса;
   2. Codex (если есть ~/.codex): подключает те же программы в ~/.codex/hooks.json через
      переходник codex/codex-hook.py и даёт Codex право писать в папку заметок
      (sandbox_workspace_write.writable_roots в ~/.codex/config.toml);
@@ -117,7 +117,11 @@ def setup_claude(dry):
         changed.append("сжатие переписки на 200 тыс.")
     notes = NOTES.rstrip("/")
     allow = data.setdefault("permissions", {}).setdefault("allow", [])
-    for tool in ("Write", "Edit", "Read"):
+    stale = f"Write({notes}/**)"  # ставили до 1.0.3; Claude такие правила не применяет (их покрывает Edit)
+    if stale in allow:
+        allow.remove(stale)
+        changed.append(f"убрано лишнее {stale}")
+    for tool in ("Edit", "Read"):
         rule = f"{tool}({notes}/**)"
         if rule not in allow:
             allow.append(rule)
