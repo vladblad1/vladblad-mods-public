@@ -39,7 +39,21 @@ CLAUDE_HOME = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude").expa
 CODEX_HOME = Path(os.environ.get("CODEX_HOME") or HOME / ".codex").expanduser().absolute()
 HERE = Path(__file__).resolve().parent
 MARK = "token-economy/codex/codex-hook.py"
-NOTES = os.environ.get("SESSION_NOTES_DIR", "~/.session-notes")
+DEFAULT_NOTES = "~/.session-notes"
+
+
+def notes_dir():
+    """Папка заметок: из окружения, иначе из env в настройках Claude, иначе по умолчанию."""
+    if os.environ.get("SESSION_NOTES_DIR"):
+        return os.environ["SESSION_NOTES_DIR"]
+    try:
+        env = json.loads((CLAUDE_HOME / "settings.json").read_text(encoding="utf-8")).get("env") or {}
+    except (OSError, ValueError, AttributeError):
+        env = {}
+    return env.get("SESSION_NOTES_DIR") or DEFAULT_NOTES
+
+
+NOTES = notes_dir()
 
 # (событие, маска Claude, маска Codex, программа и её аргументы)
 CODEX_HOOKS = [
@@ -122,7 +136,10 @@ def codex_entries(root):
         name, *args = script.split()
         slow = name == "session-note.py"  # заметка пишется дольше остальных
         # маску Claude переходник берёт сам по имени программы: в команде нет скобок и |
-        tail = ["--event", event, "--timeout", "18" if slow else "9", "--script", name, *args]
+        tail = ["--event", event, "--timeout", "18" if slow else "9"]
+        if NOTES != DEFAULT_NOTES:  # Codex не видит env из настроек Claude — передаём папку сами
+            tail += ["--notes", Path(NOTES).expanduser().as_posix()]
+        tail += ["--script", name, *args]
         if os.name == "nt":  # без пути с пробелами: оболочки Windows понимают его по-разному
             line = subprocess.list2cmdline(["python", adapter.as_posix(), *tail])
         else:

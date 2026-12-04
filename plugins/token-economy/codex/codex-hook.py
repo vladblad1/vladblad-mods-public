@@ -124,6 +124,8 @@ def run(args, payload):
         calls = [None]
     script = SCRIPTS / args.script
     env = dict(os.environ, AGENTS_HARNESS="codex", PYTHONDONTWRITEBYTECODE="1")
+    if args.notes:
+        env["SESSION_NOTES_DIR"] = args.notes
     messages, context = [], []
     with tempfile.TemporaryDirectory(prefix="token-economy-") as directory:
         transcript = convert_transcript(payload.get("transcript_path"), directory)
@@ -165,6 +167,7 @@ def main():
     parser.add_argument("--event", required=True)
     parser.add_argument("--matcher", default="")
     parser.add_argument("--timeout", type=float, default=9)
+    parser.add_argument("--notes", default="", help="папка заметок сессии, если не по умолчанию")
     parser.add_argument("--script", required=True)
     parser.add_argument("args", nargs="*")
     args = parser.parse_args()
