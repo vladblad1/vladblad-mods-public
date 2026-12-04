@@ -4,13 +4,13 @@
     "name": "vladblad1"
   },
   "metadata": {
-    "description": "Открытые моды Claude Code от Vlad Blad: только наши собственные или чужие с нашими переделками."
+    "description": "Open mods for Claude Code and Codex by Vlad Blad: our own mods, or other people's mods with our changes."
   },
   "plugins": [
     {
       "name": "token-economy",
       "source": "./plugins/token-economy",
-      "description": "Экономия расхода: одна длинная сессия со сжатием на 200 тыс. и заметкой сессии, заслоны на повторное чтение, полные скриншоты и бесконечные циклы, язык ответа после сжатия. Работает и в Codex."
+      "description": "Spend less of your Claude Code and Codex limit: one long session with compaction at 200k and a session note, guards against re-reading unchanged files, full-size screenshots and endless loops, reply language after compaction."
     }
   ]
 }

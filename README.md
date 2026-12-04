@@ -1,78 +1,32 @@
 # vladblad-mods-public
 
-Открытые моды (плагины) Claude Code от Vlad Blad. Здесь лежат только наши собственные моды или чужие с нашими переделками.
+Open mods (plugins) for **Claude Code** and **Codex** by Vlad Blad.
 
-## token-economy — экономия расхода
+Only our own mods live here, or other people's mods with our changes.
 
-Каждый вызов модели заново перечитывает всю переписку — по нашему замеру это 96 % расхода. Мод делает четыре вещи:
+## Mods
 
-1. **Одна длинная сессия вместо переезда в новую.** Сжатие переписки включается на 200 тыс. Перед сжатием программа сохраняет последние слова пользователя, а после сжатия возвращает в переписку заметку сессии (цель, решения пользователя, запреты, следующий шаг) и эти слова дословно. Старт новой сессии стоит около 102 тыс. единиц, шаг в длинной — 24–37 тыс., поэтому переезд дороже сжатия.
-2. **Заслоны на лишний расход:**
-   - `read-repeat-guard` — не даёт второй раз прочитать файл, который не менялся;
-   - `screenshot-guard` — не даёт сделать полноэкранный скриншот без уменьшения (scale не больше 0,5 или zoom);
-   - `loop-guard` — не даёт запустить в терминале цикл повтора без предела.
-3. **Язык ответа после сжатия.** Пересказ при сжатии английский; программа напоминает модели отвечать на языке пользователя.
-4. **Два навыка:** `token-saving` (как не жечь расход) и `subagent-models` (какой модели какую работу).
+| Mod | What it does | Works in |
+|---|---|---|
+| [**token-economy**](plugins/token-economy) | Spend less of your subscription limit: one long session with compaction and a session note instead of starting over, guards against re-reading unchanged files, full-size screenshots and endless shell loops. | Claude Code, Codex |
 
-### Что работает в Codex
+## Install
 
-В Codex через переходник `codex/codex-hook.py` работают программы-проверки: `read-repeat-guard` (повторное `cat <файл>`), `loop-guard`, `screenshot-guard`, заметка сессии и напоминание о языке после сжатия. Навыки установщик ставит ярлыками в `~/.agents/skills` (одноимённый навык не от мода не трогает). Порог сжатия на 200 тыс. — только в Claude Code: у Codex своё сжатие.
+Open the mod's page above — it has install steps for Claude Code and for Codex only.
 
-### Установка — для Claude, который будет ставить
-
-Нужен Python 3.8+ (`python3` в терминале). На Windows: поставить Python с python.org, в PowerShell проверить `python3 --version`; если команды нет — поправить `python3` на `python` в `hooks/hooks.json` своей копии и запускать установщик через `python`. Для Codex установщик пишет `python3` (на Windows — `python`).
-
-1. В Claude Code, на уровне пользователя (для всех проектов):
-   ```
-   /plugin marketplace add vladblad1/vladblad-mods-public
-   /plugin install token-economy@vladblad-mods-public
-   ```
-2. Запустить установщик — он включит сжатие на 200 тыс., разрешит писать заметки в `~/.session-notes`, подключит программы в Codex (если есть `~/.codex`) и покажет строки старых правил о переезде в новую сессию:
-   ```bash
-   python3 ~/.claude/plugins/marketplaces/vladblad-mods-public/plugins/token-economy/setup.py
-   ```
-   Сначала можно посмотреть без изменений: тот же запуск с `--check`. Перед первой правкой каждого файла установщик кладёт копию `<файл>.token-economy-backup` и пишет файл целиком или никак. Если заданы `CLAUDE_CONFIG_DIR` или `CODEX_HOME`, он правит настройки там.
-3. Убрать из своих `CLAUDE.md` / `AGENTS.md` правила, которые велят переезжать в новую сессию, писать итог для передачи или открывать новую сессию при длинной переписке, — установщик покажет, где они.
-4. Если те же программы уже были подключены вручную в `~/.claude/settings.json` (`hooks`), убрать их оттуда, чтобы не срабатывали дважды.
-5. Перезапустить Claude Code. Codex при первом запуске попросит одобрить новые программы — одобрить.
-   Пока программы не одобрены в окне Codex, он их не запускает, в том числе в `codex exec`: одобрите их один раз. Приложение ChatGPT такой вопрос не показывает — запустите Codex в терминале командой `codex` (или `/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex` на Маке), он покажет «Hooks need review», выберите «2. Trust all and continue».
-
-Проверка, что работает: попросить Claude прочитать один и тот же файл два раза подряд — второе чтение должно получить отказ `read-repeat-guard`.
-
-### Установка только в Codex (без Claude Code)
-
-Codex ставит сам. Отправить ему одним сообщением:
+Quick start in Claude Code:
 
 ```
-Поставь мод token-economy: склонируй https://github.com/vladblad1/vladblad-mods-public в папку ~/vladblad-mods-public и запусти её установщик plugins/token-economy/setup.py через python3 (на Windows — python). Папку не удаляй: программы мода запускаются из неё.
+/plugin marketplace add vladblad1/vladblad-mods-public
+/plugin install token-economy@vladblad-mods-public
 ```
 
-Установщик сам пропустит настройки Claude Code, если Claude Code не стоит. На Windows без права создавать ярлыки навыки ставятся копией — после обновления снова запустить `setup.py`. Потом один раз запустить Codex в терминале командой `codex`: он покажет «Hooks need review» — выбрать «2. Trust all and continue». Без этого программы мода не работают, в том числе в приложении. Обновление: `git -C ~/vladblad-mods-public pull` и снова `setup.py`.
+Then run the mod's installer — see [token-economy → Install](plugins/token-economy#install).
 
-### Обновление
+## На русском
 
-```
-/plugin marketplace update vladblad-mods-public
-```
-После обновления — ещё раз `setup.py` (пути для Codex обновятся сами).
+Описание мода по-русски — [token-economy/README.ru.md](plugins/token-economy/README.ru.md).
 
-### Удаление
+## License
 
-```
-/plugin uninstall token-economy@vladblad-mods-public
-```
-и `setup.py --remove` — уберёт записи и навыки мода из Codex; разрешение писать в папку заметок в `~/.codex/config.toml` останется. Сжатие на 200 тыс. и разрешения на папку заметок останутся в настройках Claude; их можно убрать вручную (`autoCompactWindow` и `permissions.allow` в `~/.claude/settings.json`) (в папке `CLAUDE_CONFIG_DIR`, если она задана). Копию `settings.json.token-economy-backup` целиком не возвращать: она стёрла бы настройки, сделанные после установки.
-
-### Настройка
-
-- `SESSION_NOTES_DIR` — папка заметок сессии (по умолчанию `~/.session-notes`). Заметки старше 14 суток удаляются сами.
-
-### Проверки
-
-```bash
-cd plugins/token-economy/scripts/tests && for t in *-test.py; do python3 "$t" || echo "СБОЙ: $t"; done
-```
-
-### Для тех, кто правит мод
-
-При каждой правке поднимать `version` в `plugins/token-economy/.claude-plugin/plugin.json`: Claude Code запускает мод из своей копии по номеру версии, и без нового номера обновление до пользователей не дойдёт.
+MIT — see [LICENSE](LICENSE).
