@@ -2,7 +2,7 @@
 
 Open mods (plugins) for **Claude Code** and **Codex** by Vlad Blad.
 
-Only our own mods live here, or other people's mods with our changes.
+This repo holds our own mods and modified versions of other people's mods.
 
 ## Mods
 
@@ -12,7 +12,7 @@ Only our own mods live here, or other people's mods with our changes.
 
 ## Install
 
-Open the mod's page above — it has install steps for Claude Code and for Codex only.
+Open the mod's page above — it has install steps for Claude Code and for Codex.
 
 Quick start in Claude Code:
 

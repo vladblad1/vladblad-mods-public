@@ -2,7 +2,9 @@
 
 **Spend less of your Claude Code and Codex subscription limit, and keep long tasks on track.**
 
-[Русская версия](README.ru.md) · Works in **Claude Code** and **Codex** · Python 3.8+, no external services · MIT
+[Русская версия](README.ru.md) · Works in **Claude Code** and **Codex** · Python 3.8+ (3.11+ for the Codex setup), no external services · MIT
+
+> **Language note.** The mod was built for Russian-speaking users. The messages the checks send to the model, the installer output and the skills are in Russian; the skills also trigger on Russian phrases. Models understand it fine, but you will see Russian text in the installer and in the model's tool results.
 
 ---
 
@@ -20,26 +22,25 @@ token-economy keeps the work in one long session and blocks the waste.
 | | Feature | What happens |
 |---|---|---|
 | 1 | **One long session** | Auto-compaction at 200k tokens (Claude Code). The model keeps working in the same session instead of starting over. |
-| 2 | **Session note** | Before each compaction the mod saves a short note: goal, the user's decisions, prohibitions, next step, reply language, and the user's last words verbatim. After compaction the note goes back into the conversation, so the model continues from the same place. |
+| 2 | **Session note** | From 80k tokens the mod asks the model to keep a short session note (goal, your decisions, prohibitions, next step, reply language) and to update it as work goes on. Right before compaction the mod itself saves your last messages verbatim. After compaction both go back into the conversation, so the model continues from the same place. |
 | 3 | **Waste guards** | Three small checks stop a call before it runs and tell the model why, so it does not retry. |
-| 4 | **Reply language** | The compaction summary is written in English. The mod reminds the model to answer in the user's language. |
+| 4 | **Reply language** | The compaction summary is written in English. The mod reminds the model to answer in the language of your own last messages (Russian if it cannot tell). |
 | 5 | **Two skills** | `token-saving` — how not to burn the limit; `subagent-models` — which work goes to cheap models and which to a strong one. |
 
 ### The guards
 
 | Guard | Blocks | What it tells the model |
 |---|---|---|
-| `read-repeat-guard` | Reading the same part of a file again when the file has not changed | The text is already in the conversation above; re-reading only makes every next step heavier. Need another part — use a different offset/limit or grep. |
+| `read-repeat-guard` | Reading the same part of a file again within 30 minutes when the file has not changed (tracked per session and per sub-agent) | The text is already in the conversation above; re-reading only makes every next step heavier. Need another part — use a different offset/limit or grep. |
 | `screenshot-guard` | A screenshot (browser or desktop control) without downscaling | Read the page as text first (`read_page`, `find`, `get_page_text`); if a picture is needed — `scale: 0.5` or less, or `zoom` on a region. |
 | `loop-guard` | An `until` / `while true` shell loop with no limit | Add a counter or wrap it in `timeout`, and run again. |
-
-The guards answer the model in Russian for now; models understand it fine.
 
 ### How compaction works with the mod
 
 ```mermaid
 flowchart LR
-    A[Long session<br/>reaches 200k] --> B[Mod saves<br/>session note]
+    N[From 80k: model keeps<br/>a session note] --> A[Session<br/>reaches 200k]
+    A --> B[Mod saves your<br/>last words]
     B --> C[Claude compacts<br/>the conversation]
     C --> D[Mod puts the note<br/>and last words back]
     D --> E[Work continues<br/>in the same session]
@@ -80,13 +81,15 @@ Or do it by hand:
    ```bash
    python3 ~/.claude/plugins/marketplaces/vladblad-mods-public/plugins/token-economy/setup.py
    ```
-   It sets compaction to 200k, allows writing notes to `~/.session-notes`, connects the checks to Codex if `~/.codex` exists, and lists old rules in your `CLAUDE.md` / `AGENTS.md` that tell the model to move to a new session. Add `--check` to see the changes without making them. Before the first change to each file it saves `<file>.token-economy-backup`.
+   (If you set `CLAUDE_CONFIG_DIR`, use that folder instead of `~/.claude`.)
+   It sets compaction to 200k, creates the notes folder `~/.session-notes` (notes contain your own words and stay on your computer) and allows the model to write there, connects the checks to Codex if `~/.codex` exists, and lists old rules in your `CLAUDE.md` / `AGENTS.md` that tell the model to move to a new session. Add `--check` to see the changes without making them. Before the first change to each file it saves `<file>.token-economy-backup`.
 3. Remove the old "move to a new session / write a handoff" rules the installer pointed to.
 4. If you had the same checks connected by hand in `~/.claude/settings.json` (`hooks`), remove them so they do not run twice.
-5. Restart Claude Code. If you also use Codex, approve the checks once — see step 3 below.
+5. Restart Claude Code. If you also use Codex, approve the checks once — see "If you have only Codex", step 3.
 
 ### If you have only Codex
 
+0. Make sure Codex has been started at least once (the folder `~/.codex` exists); otherwise the installer skips Codex.
 1. Send this to Codex as one message:
    ```
    Install the token-economy mod: clone https://github.com/vladblad1/vladblad-mods-public into ~/vladblad-mods-public and run its installer plugins/token-economy/setup.py with python3 (python on Windows). Do not delete the folder: the mod runs from it.
@@ -94,7 +97,9 @@ Or do it by hand:
 2. Codex asks permission to run commands — allow them. If git or Python is missing, Codex will say what to install.
 3. Run Codex once in a terminal with the command `codex`. It shows **"Hooks need review"** (asks to let the mod's checks run) — choose **"2. Trust all and continue"**. The Codex app does not show this question, and without approval the mod does nothing.
 
-On Windows without permission to create links, the skills are copied instead of linked; run `setup.py` again after each update.
+**Windows.** The checks are started with `python3` in Claude Code and with `python` in Codex. If `python3` does not work in your PowerShell, change `python3` to `python` in `hooks/hooks.json` of your copy. Without permission to create links, the skills are copied instead of linked; run `setup.py` again after each update.
+
+**Python older than 3.11.** The installer cannot safely edit `~/.codex/config.toml`; it prints the line to add by hand.
 
 ## Check that it works
 
@@ -130,7 +135,7 @@ Based on the public descriptions of similar mods on GitHub:
 - Some tell the model to move to a new session — which costs more than compacting, because the new session loads rules and files again.
 - Some rewrite the compaction itself. token-economy leaves compaction alone and only adds the note.
 - Some shorten tool output, often through a third-party server. token-economy is a few short Python scripts on your own computer.
-- The closest one adds a usage report; token-economy has no such report.
+- The closest one (Token Optimizer) also writes a compaction note and adds a usage report; token-economy has no usage report.
 
 ## Inside
 
