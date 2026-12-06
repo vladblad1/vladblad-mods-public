@@ -9,7 +9,8 @@
 
 Как работает. Ничего не запрещает, код всегда 0.
   - UserPromptSubmit: переписка доросла до 80 тыс. токенов, а заметки нет или она отстала на три
-    реплики пользователя — напоминает агенту записать её (не чаще раза на 25 тыс. токенов);
+    реплики пользователя — напоминает агенту записать её (не чаще раза на 25 тыс. токенов
+    и не чаще, чем переписка вырастет на 20 %);
     на 140 тыс. (сжатие близко) — напоминает обновить.
   - PreCompact: сам, без модели, сохраняет последние собственные слова пользователя дословно.
   - SessionStart с matcher «compact»: возвращает агенту заметку и слова пользователя слово
@@ -47,6 +48,7 @@ def _int(name, default):
 START_TOKENS = _int("SESSION_NOTE_START", 80000)
 NEAR_TOKENS = _int("SESSION_NOTE_NEAR", 140000)
 STEP_TOKENS = _int("SESSION_NOTE_STEP", 25000)
+GROW_PERCENT = _int("SESSION_NOTE_GROW", 20)
 STALE_REPLIES = 3
 NOTE_CAP = 5000
 WORD_CAP = 600
@@ -224,7 +226,11 @@ def on_prompt(data, path):
             mtime = 0
         stale = sum(1 for ts, _ in user_texts(path) if ts > mtime)
     near = tokens >= NEAR_TOKENS and not state.get("near") and (not note or stale > 0)
-    due = (not note or stale >= STALE_REPLIES) and (not last or tokens - last >= STEP_TOKENS)
+    # Шаг растёт с перепиской: не меньше STEP_TOKENS и не меньше пятой части прошлого счёта.
+    # Повод: за 06.11–06.12.2026 у одного пользователя напоминание пришло 500+ раз — в длинных
+    # сессиях (до 1 млн) каждые 25 тыс. токенов.
+    step = max(STEP_TOKENS, last * GROW_PERCENT // 100)
+    due = (not note or stale >= STALE_REPLIES) and (not last or tokens - last >= step)
     if not (near or due):
         return
     head = "Заметка сессии. Переписка доросла до %d тыс. токенов" % (tokens // 1000)
