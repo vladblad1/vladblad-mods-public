@@ -51,10 +51,18 @@ def load(session):
 
 def save(session, data):
     os.makedirs(STATE_DIR, exist_ok=True)
-    tmp = state_path(session) + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f)
-    os.replace(tmp, state_path(session))
+    # Unique temp name: parallel Read calls in one session used to share
+    # "<id>.json.tmp", and the second os.replace crashed (FileNotFoundError).
+    tmp = "%s.%d.tmp" % (state_path(session), os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, state_path(session))
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 def key(data):
