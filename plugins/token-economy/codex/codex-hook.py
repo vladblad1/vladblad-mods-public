@@ -197,9 +197,20 @@ def run(args, payload):
     env = dict(os.environ, AGENTS_HARNESS="codex", PYTHONDONTWRITEBYTECODE="1")
     if args.notes:
         env["SESSION_NOTES_DIR"] = args.notes
+    elif args.script == "session-note.py" and not env.get("SESSION_NOTES_DIR"):
+        # Preserve an existing notes folder when switching from the legacy installer.
+        settings = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json"
+        try:
+            folder = json.loads(settings.read_text(encoding="utf-8"))["env"]["SESSION_NOTES_DIR"]
+            if isinstance(folder, str) and folder:
+                env["SESSION_NOTES_DIR"] = folder
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
     messages, context = [], []
     with tempfile.TemporaryDirectory(prefix="token-economy-") as directory:
-        transcript = convert_transcript(payload.get("transcript_path"), directory)
+        # Only session notes read conversation history.
+        transcript = (convert_transcript(payload.get("transcript_path"), directory)
+                      if args.script == "session-note.py" else "")
         for call in calls:
             data = dict(payload, transcript_path=transcript)
             if call:

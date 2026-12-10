@@ -1,170 +1,83 @@
-# token-economy
+# Token Economy
 
-**Spend less of your Claude Code and Codex subscription limit, and keep long tasks on track.**
+**English** · [По-русски](README.ru.md) · [Release notes](CHANGELOG.md) · [Install](#install)
 
-[Русская версия](README.ru.md) · Works in **Claude Code** and **Codex** · Python 3.8+ (3.11+ for the Codex setup), no external services · MIT
+**Claude Code and Codex** · 1.2.0 · Python 3.8+ available as `python3` · [MIT](../../LICENSE)
 
-[What changed in 1.1.0](CHANGELOG.md)
+Keep long tasks moving without repeatedly loading the same files. Token Economy remembers successful reads and helps restore your decisions and reply language when the app compresses the conversation.
 
-**Language.** The skills and reminders use concise English. You can keep writing in your language. For a lasting preference, say “Keep replying in Spanish”, for example. The installer still prints messages in Russian.
+## Example
 
----
+You ask an assistant to find an error in a report. After checking a formula, it tries to load the same report again.
 
-## Why
+| Without the plugin | With Token Economy |
+|---|---|
+| The full report can enter the chat twice. | A matching second read is blocked. The assistant can use its first result. |
+| You edit the report and ask for a new check. | The modification lets the assistant read it again. |
 
-Every model call re-reads the whole conversation. In our measurements that re-reading is about **96 % of all usage**. Two habits make it worse:
-
-1. **Moving to a fresh session when the chat gets long.** A fresh session has to load the project rules and files again: about **102k tokens** to get started, while one step in a long session costs **24–37k**. Moving is more expensive than compacting.
-2. **Wasted calls:** reading a file that has not changed, full-resolution screenshots one after another, a shell loop that waits forever.
-
-token-economy keeps the work in one long session and blocks the waste.
-
-## What it does
-
-| | Feature | What happens |
-|---|---|---|
-| 1 | **One long session** | Auto-compaction at 200k tokens (Claude Code). The model keeps working in the same session instead of starting over. |
-| 2 | **Session note** | From 80k tokens the mod asks the model to keep a short session note (goal, your decisions, prohibitions, next step, reply language) and to update it as work goes on. Before compaction it saves up to six recent user messages locally. After a string of short acknowledgments, one slot can retain an earlier request as a language cue. It keeps the first 400 and last 200 characters of long messages. After compaction both go back into the conversation, so the model continues from the same place. |
-| 3 | **Waste guards** | Three small checks stop a call before it runs and tell the model why, so it does not retry. |
-| 4 | **Reply language** | The plugin asks the model to follow your explicit reply preference, then the language of your request. When unclear, it keeps the previous language. Code, quotes, logs and summaries do not set it. This is a reminder, not a guarantee. |
-| 5 | **Two skills** | `token-saving` — how not to burn the limit; `subagent-models` — which work goes to cheap models and which to a strong one. |
-
-### The guards
-
-| Guard | Blocks | What it tells the model |
-|---|---|---|
-| `read-repeat-guard` | Reading the same part of a file again within 30 minutes when the file has not changed (tracked per session and per sub-agent) | The text is already in the conversation above; re-reading only makes every next step heavier. Need another part — use a different offset/limit or grep. |
-| `screenshot-guard` | A screenshot (browser or desktop control) without downscaling | Read the page as text first (`read_page`, `find`, `get_page_text`); if a picture is needed — `scale: 0.5` or less, or `zoom` on a region. |
-| `loop-guard` | An `until` / `while true` shell loop with no limit | Add a counter or wrap it in `timeout`, and run again. |
-
-### How compaction works with the mod
-
-```mermaid
-flowchart LR
-    N[From 80k: model keeps<br/>a session note] --> A[Session<br/>reaches 200k]
-    A --> B[Mod saves your<br/>last words]
-    B --> C[Claude compacts<br/>the conversation]
-    C --> D[Mod puts the note<br/>and last words back]
-    D --> E[Work continues<br/>in the same session]
-```
-
-## Claude Code vs Codex
-
-| Feature | Claude Code | Codex |
-|---|---|---|
-| Compaction at 200k | ✅ | — (Codex has its own compaction) |
-| Session note | ✅ | ✅ |
-| `read-repeat-guard` | ✅ | ✅ (repeated `cat <file>`) |
-| `screenshot-guard` | ✅ | ✅ |
-| `loop-guard` | ✅ | ✅ |
-| Reply language after compaction | ✅ | ✅ |
-| Skills | ✅ | ✅ (linked into `~/.agents/skills`) |
-
-In Codex the checks run through the adapter `codex/codex-hook.py`.
+This check covers Claude Code's `Read` tool and simple `cat file` commands in Codex. Other tools may bypass it. Read history expires after 30 minutes or at compaction.
 
 ## Install
 
-### If you have Claude Code
+**Paste one request into your app.** If you use both apps, do this once in each. A ZIP download cannot track GitHub updates.
 
-Send this to Claude Code as one message:
+### Claude Code
 
+```text
+Install or update token-economy@vladblad-mods-public for my Claude Code user from the unpinned GitHub marketplace vladblad1/vladblad-mods-public. Verify the source and enable automatic updates for this marketplace. Check the version, two skills and nine hooks. Leave permissions unchanged.
 ```
-Install the token-economy mod from https://github.com/vladblad1/vladblad-mods-public following the README in plugins/token-economy. Install it for all my projects. Do every step yourself, including setup.py.
+
+Alternatively run these commands one at a time. Skip the first for an existing marketplace. For an installed plugin choose Update in `/plugin` instead of the second command.
+
+```text
+/plugin marketplace add vladblad1/vladblad-mods-public
+/plugin install token-economy@vladblad-mods-public
 ```
 
-Or do it by hand:
+In `/plugin`, choose **Marketplaces → vladblad-mods-public → Enable auto-update**. This setting covers installed plugins from this marketplace.
 
-1. In Claude Code:
-   ```
-   /plugin marketplace add vladblad1/vladblad-mods-public
-   /plugin install token-economy@vladblad-mods-public
-   ```
-2. Run the installer:
-   ```bash
-   python3 ~/.claude/plugins/marketplaces/vladblad-mods-public/plugins/token-economy/setup.py
-   ```
-   (If you set `CLAUDE_CONFIG_DIR`, use that folder instead of `~/.claude`.)
-   It sets compaction to 200k, creates the notes folder `~/.session-notes` (notes contain your own words and stay on your computer) and allows the model to write there, connects the checks to Codex if `~/.codex` exists, and lists old rules in your `CLAUDE.md` / `AGENTS.md` that tell the model to move to a new session. Add `--check` to see the changes without making them. Before the first change to each file it saves `<file>.token-economy-backup`.
-3. Remove the old "move to a new session / write a handoff" rules the installer pointed to.
-4. If you had the same checks connected by hand in `~/.claude/settings.json` (`hooks`), remove them so they do not run twice.
-5. Restart Claude Code. If you also use Codex, approve the checks once — see "If you have only Codex", step 3.
+### Codex
 
-### If you have only Codex
+```text
+Install or update token-economy@vladblad-mods-public in Codex from the unpinned GitHub marketplace vladblad1/vladblad-mods-public. Verify the source. Show me the nine plugin hooks for review. If I used setup.py before, retire only Token Economy's old registrations after I trust the native hooks, by running python3 setup.py --check in the newly installed directory, then python3 setup.py --remove only if the preview lists solely legacy Token Economy items. Verify two skills and no duplicate hooks.
+```
 
-0. Make sure Codex has been started at least once (the folder `~/.codex` exists); otherwise the installer skips Codex.
-1. Send this to Codex as one message:
-   ```
-   Install the token-economy mod: clone https://github.com/vladblad1/vladblad-mods-public into ~/vladblad-mods-public and run its installer plugins/token-economy/setup.py with python3 (python on Windows). Do not delete the folder: the mod runs from it.
-   ```
-2. Codex asks permission to run commands — allow them. If git or Python is missing, Codex will say what to install.
-3. Run Codex once in a terminal with the command `codex`. It shows **"Hooks need review"** (asks to let the mod's checks run) — choose **"2. Trust all and continue"**. The Codex app does not show this question, and without approval the mod does nothing.
+Alternatively run these in a terminal. Skip the first command if this Git source is already configured.
 
-**Windows.** The checks are started with `python3` in Claude Code and with `python` in Codex. If `python3` does not work in your PowerShell, change `python3` to `python` in `hooks/hooks.json` of your copy. Without permission to create links, the skills are copied instead of linked; run `setup.py` again after each update.
+```sh
+codex plugin marketplace add vladblad1/vladblad-mods-public
+codex plugin add token-economy@vladblad-mods-public
+```
 
-**Python older than 3.11.** The installer cannot safely edit `~/.codex/config.toml`; it prints the line to add by hand.
+For either method open `/hooks` in the Codex CLI. Review the Token Economy commands and trust only those you have checked. Skills are available before approval. Codex skips untrusted hooks and may ask again if definitions change.
 
-## Check that it works
+**Upgrading from setup.py.** First verify nine trusted plugin hooks from the new package's `codex/hooks.json`. Look for Installed plugin root in the Codex installation output. In that directory run `python3 setup.py --check`. If it lists only old Token Economy entries, run `python3 setup.py --remove`. Personal skills and notes stay in place. Skip this step on fresh installs.
 
-Ask the model to read the same file twice in a row. The second read must be refused by `read-repeat-guard`.
+Before removal, verify that the new loop check runs and that the notes directory matches. If the preview reports a different folder, preserve the old registrations and set SESSION_NOTES_DIR in the app first. Windows users need a working python3 command.
+
+## Verify
+
+Start a new chat. Look for `token-saving` and `subagent-models`. Ask for two identical reads of a small unchanged file. If the assistant actually attempts both reads with a supported tool, the second should be blocked. Reusing the first result without a second attempt does not exercise the guard.
 
 ## Update
 
-- Claude Code with a user installation: run both commands in a terminal. The first refreshes the catalog. The second updates the installed copy.
+- **Claude Code** checks after the first message in an interactive session. The check can take up to ten minutes to start. Open a new session to pick up changes. If the version is stale, refresh both marketplace and plugin in `/plugin`.
+- **Codex** builds with Git marketplace refresh check at startup. Allow time for the download and start a fresh chat. If stale, verify an unpinned GitHub source, then run `codex plugin marketplace upgrade vladblad-mods-public` and repeat `codex plugin add token-economy@vladblad-mods-public`.
 
-  ```sh
-  claude plugin marketplace update vladblad-mods-public
-  claude plugin update token-economy@vladblad-mods-public --scope user
-  ```
+Compare the installed version with the [changelog](CHANGELOG.md). Both apps need GitHub access when they check for updates.
 
-  Run the updated catalog copy of `setup.py` again and restart Claude Code. Check the installed version with `claude plugin list`. Restart Codex if it is open so new chats see the current skill descriptions.
-- Codex only: `git -C ~/vladblad-mods-public pull`, then run `setup.py` again.
+## Token use
+
+The plugin also catches some unbounded shell loops and oversized screenshots in supported tools. It helps preserve task decisions before compaction and restores language guidance afterwards. The app controls when compaction runs.
+
+The two complete skill files use **353 tokens, down from 532** in 1.1.0, a 34% reduction when both load. Notes and reminders also consume context. Total savings vary by task. [Measurement details](CHANGELOG.md)
+
+## Data and permissions
+
+No knowledge base, extra subscription or API key is required. Local Python scripts process commands, paths and conversation excerpts. There is no plugin server. Restored notes enter the model's context.
+
+Use a dedicated writable notes directory, default `~/.session-notes` or `SESSION_NOTES_DIR`. The plugin can save up to six recent user messages of up to 600 characters each. Cleanup removes old note files after 14 days. Read metadata in `~/.claude/state/read-guard` expires after two days.
 
 ## Uninstall
 
-```
-/plugin uninstall token-economy@vladblad-mods-public
-python3 <path to the mod>/setup.py --remove
-```
-
-`--remove` takes the mod's checks and skills out of Codex. What stays and can be removed by hand: `autoCompactWindow` and the notes permission in `~/.claude/settings.json`, the notes folder in `writable_roots` in `~/.codex/config.toml`. Do not restore `settings.json.token-economy-backup` as a whole: it would erase settings made after the install.
-
-## Settings
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `SESSION_NOTES_DIR` | `~/.session-notes` | Where session notes are kept. Notes older than 14 days are deleted automatically. |
-| `CLAUDE_CONFIG_DIR` | `~/.claude` | The installer edits Claude Code settings here. |
-| `CODEX_HOME` | `~/.codex` | The installer edits Codex settings here. |
-
-## How it compares
-
-Based on the public descriptions of similar mods on GitHub:
-
-- Some also write a compaction note but do not block waste and work only in Claude Code.
-- Some tell the model to move to a new session — which costs more than compacting, because the new session loads rules and files again.
-- Some rewrite the compaction itself. token-economy leaves compaction alone and only adds the note.
-- Some shorten tool output, often through a third-party server. token-economy is a few short Python scripts on your own computer.
-- The closest one (Token Optimizer) also writes a compaction note and adds a usage report; token-economy has no usage report.
-
-## Inside
-
-```
-plugins/token-economy/
-├── hooks/hooks.json        # which check runs on which event
-├── scripts/                # the checks (Python) and their tests
-├── codex/codex-hook.py     # adapter that runs the checks in Codex
-├── skills/                 # token-saving, subagent-models
-└── setup.py                # installer: --check, --remove
-```
-
-Run the tests:
-
-```bash
-cd plugins/token-economy/scripts/tests && for t in *-test.py; do python3 "$t" || echo "FAILED: $t"; done
-```
-
-**For contributors:** bump `version` in `.claude-plugin/plugin.json` on every change. Claude Code runs the mod from a cached copy keyed by version, so without a new number the update will not reach users.
-
-## License
-
-MIT — see [LICENSE](../../LICENSE).
+Use `/plugin uninstall token-economy@vladblad-mods-public` in Claude Code or `codex plugin remove token-economy@vladblad-mods-public` in the terminal for Codex. Start a new chat. Local notes and settings from the older installer remain. Review old note permissions and `autoCompactWindow` separately. Restoring a whole settings backup could overwrite newer preferences.

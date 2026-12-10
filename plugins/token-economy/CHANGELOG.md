@@ -1,3 +1,27 @@
+# Token Economy 1.2.0
+
+[English setup](README.md#install) · [Обновить вручную один раз](README.ru.md#установка)
+
+## Что изменилось
+
+- Claude Code и Codex теперь получают плагин из GitHub независимо. Для стороннего каталога в Claude Code включите автообновление. В Codex проверьте команды плагина и одобрите их. Старые подключения через setup.py можно убрать после перехода.
+- На загрузку обеих инструкций уходит на 34% меньше токенов, чем в 1.1.0. Расход всего чата зависит от задачи.
+- В Codex только обработчик заметок преобразует переписку. Остальные проверки пропускают эту работу.
+
+## Changes
+
+- Both clients can follow the GitHub marketplace independently. Enable auto-update for the third-party marketplace in Claude Code. Review native hooks in Codex before retiring the legacy adapter registrations.
+- Shorter skill instructions save 179 tokens when both load in full. Only the Codex note handler converts transcripts now.
+
+| o200k_base | 1.1.0 | 1.2.0 |
+|---|---:|---:|
+| Both complete SKILL.md files / Две инструкции целиком | 532 | 353 |
+| Descriptions only / Только описания | 56 | 32 |
+
+Each file was encoded separately. The first row includes the second. These figures measure text size. Total session savings vary.
+
+---
+
 # Token Economy 1.1.0
 
 [По-русски](#ru) · [Update instructions](README.md#update)

@@ -1,38 +1,17 @@
-# vladblad-mods-public
+# Vlad Blad Mods
 
-Open mods (plugins) for **Claude Code** and **Codex** by Vlad Blad.
+[По-русски](#на-русском) · [GitHub releases](https://github.com/vladblad1/vladblad-mods-public/releases) · [MIT](LICENSE)
 
-This repo holds our own mods and modified versions of other people's mods.
+Plugins for **Claude Code** and **Codex**. Choose a plugin and copy the installation request for your app. Both apps can follow this repository directly.
 
-## Mods
-
-| Mod | What it does | Works in |
+| Plugin | What it does | Guide |
 |---|---|---|
-| [**token-economy**](plugins/token-economy) | Spend less of your subscription limit: one long session with compaction and a session note instead of starting over, guards against re-reading unchanged files, full-size screenshots and endless shell loops. | Claude Code, Codex |
-
-[Token Economy 1.1.0 — changes and measurements · Что изменилось и как измеряли](plugins/token-economy/CHANGELOG.md)
-
-## Install
-
-Open the mod's page above — it has install steps for Claude Code and for Codex.
-
-Quick start in Claude Code:
-
-```
-/plugin marketplace add vladblad1/vladblad-mods-public
-/plugin install token-economy@vladblad-mods-public
-```
-
-Then run the mod's installer — see [token-economy → Install](plugins/token-economy#install).
+| [**Token Economy**](plugins/token-economy/) | Skips repeated file reads, checks shell loops and keeps your place in long tasks. | [Install](plugins/token-economy/README.md#install) · [Changes](plugins/token-economy/CHANGELOG.md) |
 
 ## На русском
 
-Описание мода по-русски — [token-economy/README.ru.md](plugins/token-economy/README.ru.md).
+Выберите плагин и скопируйте в чат своей программы одну просьбу об установке. Для обновлений достаточно подключить этот каталог с GitHub.
 
-## License
-
-MIT — see [LICENSE](LICENSE).
-
-## Maintainer release check
-
-For a dual installation, finish each release on the maintainer's Mac. Confirm that the release commit is on GitHub `main`, follow [both update steps](plugins/token-economy/README.md#update), then run `python3 tools/check-token-economy.py` from that clean checkout. The check compares the installed Claude Code files, the catalog used by Codex and the configured Codex hooks. Verify any local skill overrides separately. Start fresh sessions to pick up updated skills. Do not report the installation as current if the check fails.
+| Плагин | Что делает | Инструкция |
+|---|---|---|
+| [**Token Economy**](plugins/token-economy/README.ru.md) | Помогает не читать один файл по несколько раз и продолжать длинную работу после сжатия переписки. | [Установить](plugins/token-economy/README.ru.md#установка) · [Что изменилось](plugins/token-economy/CHANGELOG.md) |

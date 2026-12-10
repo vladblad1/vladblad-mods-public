@@ -1,0 +1,97 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/codex/codex-hook.py\" --event PreToolUse --timeout 9 --script read-repeat-guard.py pre",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/codex/codex-hook.py\" --event PreToolUse --timeout 9 --script screenshot-guard.py",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/codex/codex-hook.py\" --event PreToolUse --timeout 9 --script loop-guard.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/codex/codex-hook.py\" --event PostToolUse --timeout 9 --script read-repeat-guard.py post",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/codex/codex-hook.py\" --event PreCompact --timeout 9 --script read-repeat-guard.py compact",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/codex/codex-hook.py\" --event PreCompact --timeout 18 --script session-note.py",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/codex/codex-hook.py\" --event UserPromptSubmit --timeout 18 --script session-note.py",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/codex/codex-hook.py\" --event SessionStart --timeout 9 --script reply-language.py",
+            "timeout": 10
+          }
+        ],
+        "matcher": "compact"
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/codex/codex-hook.py\" --event SessionStart --timeout 18 --script session-note.py",
+            "timeout": 20
+          }
+        ],
+        "matcher": "compact"
+      }
+    ]
+  }
+}

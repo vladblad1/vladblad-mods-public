@@ -1,0 +1,20 @@
+{
+  "name": "vladblad-mods-public",
+  "interface": {
+    "displayName": "Vlad Blad Mods"
+  },
+  "plugins": [
+    {
+      "name": "token-economy",
+      "source": {
+        "source": "local",
+        "path": "./plugins/token-economy"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

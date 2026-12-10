@@ -10,7 +10,7 @@
     {
       "name": "token-economy",
       "source": "./plugins/token-economy",
-      "description": "Spend less of your Claude Code and Codex limit: one long session with compaction at 200k and a session note, guards against re-reading unchanged files, full-size screenshots and endless loops, reply language after compaction."
+      "description": "Reduce repeated reads, oversized screenshots and endless shell loops. Keep context and reply language across compaction."
     }
   ]
 }

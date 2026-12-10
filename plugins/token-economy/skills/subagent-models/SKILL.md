@@ -1,17 +1,15 @@
 ---
 name: subagent-models
-description: "Choose models before delegating, processing files in bulk or running claude -p. Use for Sonnet, Haiku, Opus or cost tradeoffs."
+description: "Choose models for delegation, bulk work, claude -p and cost tradeoffs."
 ---
 
 # Choose a model
 
-Keep the user's reply language. Use the session model for planning, diagnosis, strategy, final synthesis and user or team communication.
+Use the user's language. Keep planning, diagnosis, strategy, synthesis and communication with the session model. When authorized, specify the Agent or Workflow model explicitly.
 
-When delegation is allowed, set `model` explicitly in Agent and Workflow to avoid inheriting the session model.
+- Script counting, search, numeric and link checks across authorized data.
+- Use Sonnet for source checks and structured extraction. For 10+ items, define fields on two examples first, then batch.
+- Use Haiku for sorting, classification, summaries, reconciliation and renaming.
+- Verify with a pass/fail script or the session model. Batch reads and writes. Synthesize once.
 
-- Use a script for counting, search, numeric checks and link checks. Run local checks over the entire dataset when authorized.
-- Use `sonnet` for source checks and structured extraction across similar files. For ten or more, delegate in batches. First define missing fields with the session model on two or three examples.
-- Use `haiku` for sorting, classification, summaries, reconciliation and renaming.
-- Verify cheaper models' results with a pass/fail script. If unavailable, use the session model. Read and write in batches. Synthesize once at the end.
-
-For a self-contained subscription task, use `claude -p --safe-mode` to skip shared instructions, skills, hooks and integrations. Include role, inputs, output format, language and all required constraints. Disable unneeded tools with `--tools ""`. Avoid `--bare` because it requires an API key.
+For isolated subscription tasks, `claude -p --safe-mode` skips shared instructions, skills, hooks and integrations. Supply role, inputs, format, language and constraints. Disable unused tools with `--tools ""`. Avoid `--bare` (API key required).

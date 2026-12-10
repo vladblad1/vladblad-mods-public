@@ -1,0 +1,16 @@
+{
+  "name": "token-economy",
+  "version": "1.2.0",
+  "description": "Reduce repeated reads, oversized screenshots and endless shell loops. Keep context and reply language across compaction.",
+  "author": {
+    "name": "vladblad1"
+  },
+  "repository": "https://github.com/vladblad1/vladblad-mods-public",
+  "license": "MIT",
+  "skills": "./skills/",
+  "hooks": "./codex/hooks.json",
+  "interface": {
+    "displayName": "Token Economy",
+    "shortDescription": "Reduce wasted context in long sessions."
+  }
+}
