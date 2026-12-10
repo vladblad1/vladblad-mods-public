@@ -10,6 +10,8 @@ This repo holds our own mods and modified versions of other people's mods.
 |---|---|---|
 | [**token-economy**](plugins/token-economy) | Spend less of your subscription limit: one long session with compaction and a session note instead of starting over, guards against re-reading unchanged files, full-size screenshots and endless shell loops. | Claude Code, Codex |
 
+[Token Economy 1.1.0 — changes and measurements · Что изменилось и как измеряли](plugins/token-economy/CHANGELOG.md)
+
 ## Install
 
 Open the mod's page above — it has install steps for Claude Code and for Codex.
@@ -30,3 +32,7 @@ Then run the mod's installer — see [token-economy → Install](plugins/token-e
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Maintainer release check
+
+For a dual installation, finish each release on the maintainer's Mac. Confirm that the release commit is on GitHub `main`, follow [both update steps](plugins/token-economy/README.md#update), then run `python3 tools/check-token-economy.py` from that clean checkout. The check compares the installed Claude Code files, the catalog used by Codex and the configured Codex hooks. Verify any local skill overrides separately. Start fresh sessions to pick up updated skills. Do not report the installation as current if the check fails.

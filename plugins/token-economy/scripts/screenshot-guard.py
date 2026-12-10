@@ -61,10 +61,7 @@ def main():
         return 0
     if check(data.get("tool_name", ""), data.get("tool_input") or {}):
         sys.stderr.write(
-            "Скриншот без уменьшения отклонён: он остаётся в переписке и перечитывается каждым "
-            "следующим шагом. Сначала read_page, find или get_page_text; снимок нужен — "
-            "scale: 0.5 (или меньше), а мелкое место — zoom с region. "
-            "Правило — навык token-saving мода token-economy.\n")
+            "Full-size screenshot blocked. Try read_page, find or get_page_text first. Use scale <= 0.5 or zoom into a region.\n")
         return 2
     return 0
 

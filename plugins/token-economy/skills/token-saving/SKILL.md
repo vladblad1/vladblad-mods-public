@@ -1,31 +1,14 @@
 ---
 name: token-saving
-description: "Как не жечь расход сессии: одна длинная сессия со сжатием и заметкой вместо переезда в новую; три и больше команды — одним скриптом; проверки состояния — пачкой; ожидание — одним фоновым циклом с пределом; скриншот — только когда текст страницы не отвечает, и уменьшенный; файл читается один раз, журналы — tail и grep. Читать перед серией команд, перед работой в браузере, перед ожиданием фоновой работы, перед тем как предложить новую сессию, и когда пользователь говорит: «экономь токены», «токены», «расход», «лимит», «дорого», «жрёт токены». Какой модели какую работу — навык subagent-models."
+description: "Save tokens before command batches, browser work, polling, large reads or session changes. Use for context or quota concerns."
 ---
 
-# Экономия расхода
+# Save tokens
 
-Каждый вызов модели заново перечитывает всю переписку. По нашему замеру это 96 % расхода. Отсюда все правила ниже: меньше вызовов, меньше мусора в переписке.
+Keep the user's reply language, including progress updates.
 
-## 1. Одна длинная сессия со сжатием и заметкой
-
-Дело ведёт одна сессия до конца. Новую сессию «чтобы освободить память» не открывать, итог для передачи в новую сессию не писать.
-
-- Наш замер: старт новой сессии с общими правилами — около 102 тыс. единиц расхода; один шаг в длинной переписке — 24–37 тыс. Переезд дороже, чем сжатие.
-- Сжатие включает сама программа. Мод ставит порог 200 тыс. (`autoCompactWindow`).
-- Чтобы при сжатии не терялись решения пользователя, программа `session-note.py` этого мода просит вести заметку сессии (`~/.session-notes/<id>.md`): цель, решения пользователя его словами, запреты, сделанное, следующий шаг. После сжатия заметка и последние слова пользователя возвращаются в переписку дословно.
-- Новая сессия — только под новое, не связанное дело или по слову пользователя.
-
-## 2. Меньше вызовов
-
-- Три и больше команды подряд — один `python3 - <<'PY' … PY` или одна строка через `&&`.
-- Проверки состояния — пачкой в одном вызове.
-- Ожидание — один фоновый цикл с пределом: `timeout 2h bash -c 'until [ -f файл ]; do sleep 15; done'`. Цикл повтора без предела (без `timeout`, счётчика с `exit` или проверки `SECONDS`) отказывает `loop-guard.py`: однажды такой цикл три часа гнал 1,5 ГБ на сервер и каждый раз падал.
-
-## 3. Скриншот — последнее средство
-
-Сначала текст страницы: `read_page`, `find`, `get_page_text`. Снимок — со `scale` не больше 0,5 или `zoom` на нужный кусок; полный снимок отказывает `screenshot-guard.py`. Снимок остаётся в переписке до конца сессии и перечитывается каждым шагом.
-
-## 4. Файл — один раз
-
-Файл читается один раз; повтор неизменённого файла отказывает `read-repeat-guard.py`. Журналы и большие файлы — `tail`, `grep`, чтение кусками. Файл, который человек правит руками, перед правкой перечитать: время правки изменится, и повтор пройдёт.
+- Continue the same task in one session through compaction. Start another only for unrelated work or on request. Keep the session note at the path the hook provides. Record reply language, goal, decisions in the user's words, limits, progress and next step. Update decisions and next steps as they change.
+- Batch status checks. Combine three or more related commands in a script or chain dependent commands with `&&`. Use one bounded background wait, e.g. `timeout 2h bash -c 'until [ -f result ]; do sleep 15; done'`. Without timeout, use a deadline or a counter with an exit.
+- Try page text first (`read_page`, `find`, `get_page_text`). For visual details zoom into a region or take a screenshot at scale ≤ 0.5.
+- Reuse unchanged reads. Search or read ranges of large files and logs with grep or tail. Recheck a file edited by a person before writing.
+- For delegation or model choice use `subagent-models`.

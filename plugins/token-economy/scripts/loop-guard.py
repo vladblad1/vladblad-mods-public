@@ -37,10 +37,8 @@ SECONDS_CHECK = re.compile(r"\$?\{?SECONDS\}?\s*-(?:ge|gt)\b|\(\([^)]*SECONDS\s*
 SEARCH_QUOTED = re.compile(r"(\b(?:rg|grep|egrep|fgrep|ag)\b[^\n|;&]*?)('[^'\n]*'|\"[^\"\n]*\")")
 
 REASON = (
-    "Отказ loop-guard: цикл повтора без предела (until/while true). Однажды такой цикл три часа "
-    "заливал 1,5 ГБ на сервер и каждый раз падал. Дай циклу предел и запусти снова: "
-    "счётчик `n=0; until …; do n=$((n+1)); [ $n -ge 20 ] && exit 1; sleep 15; done` "
-    "или обёртку `timeout 2h bash -c '…'`."
+    "Unbounded retry loop blocked. Use a deadline, a counter with an exit, "
+    "or a timeout such as `timeout 2h bash -c '…'`."
 )
 
 

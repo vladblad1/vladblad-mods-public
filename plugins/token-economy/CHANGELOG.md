@@ -1,0 +1,44 @@
+# Token Economy 1.1.0
+
+[По-русски](#ru) · [Update instructions](README.md#update)
+
+## What changed and why
+
+- **Shorter instructions.** Both skills and the messages that checks send to the model now use concise English. Short descriptions leave more room for the task when clients list available skills.
+- **Reply language after compaction.** Previous versions counted Latin and Cyrillic letters and chose either English or Russian. A long English error could outweigh a short Russian question. The plugin now asks the model to follow the latest applicable language request, then the user's own request, then the previous conversation language. A translation target applies to that translation. The reminder covers progress updates too.
+- **More context for the decision.** A question can come after a long pasted log. The plugin now keeps both ends of long messages and can restore saved context when the transcript rotates. The local limit remains six turns, with up to 600 original characters per turn. A model can still misinterpret ambiguous text.
+
+No new service, permission or language package is required. Existing notes remain readable. The installer still uses Russian.
+
+## Measurements
+
+| Tokens in both skills | 1.0.6 | 1.1.0 | Reduction |
+|---|---:|---:|---:|
+| Description values alone | 321 | 56 | 83% |
+| Complete files including descriptions | 1,566 | 532 | 66% |
+
+We counted each UTF-8 `SKILL.md` separately with OpenAI's `o200k_base` encoding and summed the counts. For the first row we counted only the two unquoted description values. The rows overlap. These figures measure text size. Actual token use varies by model, client and task.
+
+## Checks
+
+All five local test suites passed, including simulated Claude Code and Codex compaction events. In one batched Codex comparison using synthetic transcripts, both versions produced the expected reply language in 12 of 12 cases. On 10 skill selection examples, the model chose the intended set 9 times with the old descriptions and 10 with the new ones. This was a classification exercise, not a test of automatic skill activation. We did not test live Claude replies.
+
+<a id="ru"></a>
+
+## Что изменилось и зачем
+
+[Как обновить плагин](README.ru.md#обновление)
+
+- **Сократили инструкции.** Оба навыка и подсказки для модели теперь на английском. Когда программа показывает модели список навыков, описания занимают меньше места.
+- **Изменили выбор языка после сжатия переписки.** Раньше плагин считал буквы и выбирал только между русским и английским. Из-за длинного сообщения об ошибке на английском модель могла ответить по-английски на русский вопрос. Теперь плагин просит модель сначала учесть последнюю просьбу о языке, которая относится к текущему ответу. Если такой просьбы нет, модель ориентируется на язык вопроса. Если язык неясен, модель должна сохранить прежний язык разговора. Это касается и коротких сообщений о ходе работы. Просьба перевести текст меняет язык только для самого перевода.
+- **Сохраняем начало и конец длинных сообщений.** После текста ошибки может стоять вопрос. Плагин сохраняет на компьютере до шести реплик, до 600 знаков из каждой. Если прежняя переписка недоступна, плагин может вернуть сохранённые реплики и заметку. Модель всё ещё может ошибиться при выборе языка.
+
+Старые заметки подходят. Дополнительные разрешения, сервисы и языковые пакеты не нужны. Установщик остаётся на русском.
+
+## Как измеряли
+
+Счётчик OpenAI `o200k_base` показал, что два описания вместе сократились с 321 до 56 токенов (на 83%). Два полных файла вместе сократились с 1 566 до 532 токенов (на 66%). Описания уже входят в полные файлы. Сколько токенов уйдёт на задачу, зависит от модели и программы.
+
+## Что проверили
+
+Прошли все пять наборов автоматических проверок. В них программа воспроизводила сжатие переписки в Claude Code и Codex. Для каждой версии мы дали Codex по 12 вымышленных диалогов в одном запросе. С обеими версиями он ответил на ожидаемом языке во всех 12 случаях. Модель выбрала ожидаемый набор навыков в 9 случаях из 10 со старыми описаниями и в 10 из 10 с новыми. Автоматический запуск навыков в чате и ответы самой модели Claude не проверяли.

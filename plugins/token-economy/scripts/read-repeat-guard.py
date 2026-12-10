@@ -114,10 +114,7 @@ def main():
         return 0
     if k in seen and time.time() - seen[k] < FRESH_SEC:
         sys.stderr.write(
-            "Этот файл уже прочитан в этой сессии тем же куском и с тех пор не менялся — "
-            "его текст есть в переписке выше, повторное чтение только утяжеляет каждый шаг. "
-            "Нужен другой кусок — задай иной offset/limit или grep. "
-            "Правило — навык token-saving мода token-economy.\n")
+            "This unchanged range is already in context. Reuse it, search with grep or request a different offset/limit.\n")
         return 2
     return 0
 

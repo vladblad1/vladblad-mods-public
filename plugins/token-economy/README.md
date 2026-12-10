@@ -4,7 +4,9 @@
 
 [Русская версия](README.ru.md) · Works in **Claude Code** and **Codex** · Python 3.8+ (3.11+ for the Codex setup), no external services · MIT
 
-> **Language note.** The mod was built for Russian-speaking users. The messages the checks send to the model, the installer output and the skills are in Russian; the skills also trigger on Russian phrases. Models understand it fine, but you will see Russian text in the installer and in the model's tool results.
+[What changed in 1.1.0](CHANGELOG.md)
+
+**Language.** The skills and reminders use concise English. You can keep writing in your language. For a lasting preference, say “Keep replying in Spanish”, for example. The installer still prints messages in Russian.
 
 ---
 
@@ -22,9 +24,9 @@ token-economy keeps the work in one long session and blocks the waste.
 | | Feature | What happens |
 |---|---|---|
 | 1 | **One long session** | Auto-compaction at 200k tokens (Claude Code). The model keeps working in the same session instead of starting over. |
-| 2 | **Session note** | From 80k tokens the mod asks the model to keep a short session note (goal, your decisions, prohibitions, next step, reply language) and to update it as work goes on. Right before compaction the mod itself saves your last messages verbatim. After compaction both go back into the conversation, so the model continues from the same place. |
+| 2 | **Session note** | From 80k tokens the mod asks the model to keep a short session note (goal, your decisions, prohibitions, next step, reply language) and to update it as work goes on. Before compaction it saves up to six recent user messages locally. After a string of short acknowledgments, one slot can retain an earlier request as a language cue. It keeps the first 400 and last 200 characters of long messages. After compaction both go back into the conversation, so the model continues from the same place. |
 | 3 | **Waste guards** | Three small checks stop a call before it runs and tell the model why, so it does not retry. |
-| 4 | **Reply language** | The compaction summary is written in English. The mod reminds the model to answer in the language of your own last messages (Russian if it cannot tell). |
+| 4 | **Reply language** | The plugin asks the model to follow your explicit reply preference, then the language of your request. When unclear, it keeps the previous language. Code, quotes, logs and summaries do not set it. This is a reminder, not a guarantee. |
 | 5 | **Two skills** | `token-saving` — how not to burn the limit; `subagent-models` — which work goes to cheap models and which to a strong one. |
 
 ### The guards
@@ -107,7 +109,14 @@ Ask the model to read the same file twice in a row. The second read must be refu
 
 ## Update
 
-- Claude Code: `/plugin marketplace update vladblad-mods-public`, then run `setup.py` again.
+- Claude Code with a user installation: run both commands in a terminal. The first refreshes the catalog. The second updates the installed copy.
+
+  ```sh
+  claude plugin marketplace update vladblad-mods-public
+  claude plugin update token-economy@vladblad-mods-public --scope user
+  ```
+
+  Run the updated catalog copy of `setup.py` again and restart Claude Code. Check the installed version with `claude plugin list`. Restart Codex if it is open so new chats see the current skill descriptions.
 - Codex only: `git -C ~/vladblad-mods-public pull`, then run `setup.py` again.
 
 ## Uninstall

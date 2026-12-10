@@ -54,19 +54,19 @@ small = transcript(["привет"], tokens=30000)
 checks.append(("короткая переписка — молчит", prompt(small, "a") == "", True))
 big = transcript(["сделай отчёт", "да, делай"], tokens=90000)
 out = prompt(big, "b")
-checks.append(("80 тыс. без заметки — просит завести и называет путь", "заметки сессии ещё нет" in out and note_path("b") in out, True))
+checks.append(("80 тыс. без заметки — просит завести и называет путь", "No session note" in out and note_path("b") in out, True))
 checks.append(("сразу второй раз — молчит (не чаще раза на 25 тыс.)", prompt(big, "b") == "", True))
 checks.append(("ещё +25 тыс. без заметки — напоминает снова",
-               "заметки сессии ещё нет" in prompt(transcript(["а"], tokens=120000), "b"), True))
+               "No session note" in prompt(transcript(["а"], tokens=120000), "b"), True))
 write_note("c", "# Заметка\nЦель: отчёт")
 checks.append(("свежая заметка — молчит", prompt(big, "c") == "", True))
 write_note("d", "# Заметка\nЦель: отчёт", age=3600)
 checks.append(("заметка отстала на 2 реплики — молчит", prompt(big, "d") == "", True))
 three = transcript(["раз", "два", "три"], tokens=90000)
-checks.append(("заметка отстала на 3 реплики — просит обновить", "отстала на 3" in prompt(three, "d"), True))
+checks.append(("заметка отстала на 3 реплики — просит обновить", "3 new user turns" in prompt(three, "d"), True))
 write_note("e", "# Заметка", age=3600)
 near = transcript(["раз"], tokens=150000)
-checks.append(("140 тыс. и одна новая реплика — «сжатие близко»", "сжатие близко" in prompt(near, "e"), True))
+checks.append(("140 тыс. и одна новая реплика — «сжатие близко»", "Compaction near" in prompt(near, "e"), True))
 checks.append(("«сжатие близко» — один раз", prompt(near, "e") == "", True))
 checks.append(("служебная вставка вместо слов пользователя — молчит",
                prompt(big, "f", "<task-notification>x</task-notification>") == "", True))
@@ -77,7 +77,7 @@ codex = os.path.join(tmp, "tr", "codex.jsonl")
 with open(codex, "w") as f:
     for i in range(4):
         f.write(json.dumps({"type": "user", "timestamp": iso(time.time()), "message": {"role": "user", "content": "реплика %d " % i + "я" * 60000}}, ensure_ascii=False) + "\n")
-checks.append(("переписка без счётчика (Codex) — объём по размеру, просит завести", "заметки сессии ещё нет" in prompt(codex, "codex"), True))
+checks.append(("переписка без счётчика (Codex) — объём по размеру, просит завести", "No session note" in prompt(codex, "codex"), True))
 long_word = "очень " * 300
 pre = transcript(["первое", "второе", "Да, пробуй", long_word] + ["р%d" % i for i in range(5)], tokens=160000)
 rc, o = run({"hook_event_name": "PreCompact", "trigger": "auto", "transcript_path": pre, "session_id": "h"})
@@ -93,19 +93,19 @@ write_note("i", "Язык ответа: русский\n## Цель\nотчёт 
 o = run({"hook_event_name": "SessionStart", "source": "compact", "transcript_path": pre2, "session_id": "i"})[1]
 ctx = json.loads(o)["hookSpecificOutput"]["additionalContext"]
 checks.append(("после сжатия — заметка слово в слово", "отчёт за неделю" in ctx and "13.11 «Да, пробуй»" in ctx, True))
-checks.append(("после сжатия — слова пользователя и номер сжатия", "2. Да, пробуй" in ctx and "сжатие №1" in ctx, True))
-checks.append(("после сжатия — остаться здесь", "новую сессию не открывай" in ctx, True))
+checks.append(("после сжатия — слова пользователя и номер сжатия", "2. Да, пробуй" in ctx and "Compaction #1" in ctx, True))
+checks.append(("после сжатия — остаться здесь", "Continue here" in ctx, True))
 o = run({"hook_event_name": "SessionStart", "source": "compact", "transcript_path": pre, "session_id": "h"})[1]
-checks.append(("после сжатия без заметки — просит завести", "Заметки сессии нет" in o and note_path("h") in o, True))
+checks.append(("после сжатия без заметки — просит завести", "No session note" in o and note_path("h") in o, True))
 write_note("j", "я" * 9000)
 run({"hook_event_name": "PreCompact", "transcript_path": pre2, "session_id": "j"})
 o = run({"hook_event_name": "SessionStart", "source": "compact", "transcript_path": pre2, "session_id": "j"})[1]
 checks.append(("длинная заметка обрезается, ответ короче 10 тыс. знаков",
-               "обрезана" in o and len(json.loads(o)["hookSpecificOutput"]["additionalContext"]) < 10000, True))
+               "Note truncated" in o and len(json.loads(o)["hookSpecificOutput"]["additionalContext"]) < 10000, True))
 for _ in range(3):
     run({"hook_event_name": "PreCompact", "transcript_path": pre2, "session_id": "i"})
 o = run({"hook_event_name": "SessionStart", "source": "compact", "transcript_path": pre2, "session_id": "i"})[1]
-checks.append(("четвёртое сжатие — совет перечитывать файлы", "Сжатий уже 4" in o, True))
+checks.append(("четвёртое сжатие — совет перечитывать файлы", "After 4 compactions" in o, True))
 bg = transcript(["<scheduled-task name=x>бриф</scheduled-task>"], tokens=160000)
 checks.append(("фоновый запуск: перед сжатием и после — молчит",
                run({"hook_event_name": "PreCompact", "transcript_path": bg, "session_id": "k"})[1]
@@ -123,7 +123,7 @@ os.makedirs(NOTES, exist_ok=True)
 json.dump({"last": 200000, "near": True}, open(os.path.join(NOTES, "rs.state.json"), "w"))
 prompt(transcript(["а"], tokens=60000), "rs")
 checks.append(("объём упал вдвое ниже порога — ограничитель сброшен, на 110 тыс. напоминает",
-               "заметки сессии ещё нет" in prompt(transcript(["а"], tokens=110000), "rs"), True))
+               "No session note" in prompt(transcript(["а"], tokens=110000), "rs"), True))
 json.dump({"last": 90000}, open(os.path.join(NOTES, "nw.state.json"), "w"))
 run({"hook_event_name": "PreCompact", "transcript_path": bg, "session_id": "nw"})
 checks.append(("перед сжатием без слов пользователя в хвосте — сжатие всё равно запоминается",

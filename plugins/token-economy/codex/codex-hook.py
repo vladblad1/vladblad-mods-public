@@ -209,9 +209,9 @@ def run(args, payload):
                                   timeout=args.timeout, env=env,
                                   cwd=payload.get("cwd") or None)
             if proc.returncode == 2 and event == "PreToolUse":
-                return deny(proc.stderr.strip() or "Программа мода token-economy отказала")
+                return deny(proc.stderr.strip() or "Blocked by token-economy")
             if proc.returncode not in (0, 2):
-                messages.append(f"token-economy/{args.script}: сбой, код {proc.returncode}: {proc.stderr.strip()[:500]}")
+                messages.append(f"token-economy/{args.script}: exit code {proc.returncode}: {proc.stderr.strip()[:500]}")
                 continue
             try:
                 parsed = json.loads(proc.stdout) if proc.stdout.strip() else {}
@@ -246,7 +246,7 @@ def main():
         payload = json.load(sys.stdin)
         output = run(args, payload if isinstance(payload, dict) else {})
     except Exception as error:  # переходник не должен мешать работе
-        output = {"systemMessage": f"token-economy: сбой переходника Codex: {error}"}
+        output = {"systemMessage": f"token-economy: Codex adapter error: {error}"}
     if output:
         print(json.dumps(output, ensure_ascii=False))
     return 0
