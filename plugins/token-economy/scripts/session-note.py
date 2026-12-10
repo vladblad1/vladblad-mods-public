@@ -247,21 +247,33 @@ def on_prompt(data, path):
     say("UserPromptSubmit", text)
 
 
-def has_language_evidence(text):
+def language_evidence(text):
     """Select an example of human wording, without classifying its language."""
     text = text[:WORD_CAP] + " " + text[WORD_CAP:][-WORD_CAP:]
     text = re.sub(r"<pasted_content\b[^>]*>.*?</pasted_content>|```.*?```|`[^`]*`", " ", text, flags=re.S)
     text = re.sub(r"(?m)^[ \t]*>.*|https?://\S+|(?<!\S)\S*\d\S*", " ", text)
-    return sum(ch.isalpha() for ch in text) >= 5
+    # A one-word acknowledgment such as "Thanks" should not displace a request.
+    # Short requests in languages without spaces can still be used as a fallback.
+    letters = sum(ch.isalpha() for ch in text)
+    if letters >= 16 or (letters >= 10 and len(text.split()) >= 2):
+        return 2
+    return int(letters >= 4)
 
 
 def recent_turns(turns):
     """Reserve a slot for context when a run of short acknowledgments fills the tail."""
     recent = turns[-WORDS_N:]
-    if len(turns) > WORDS_N and not any(map(has_language_evidence, recent)):
-        for i in range(len(turns) - WORDS_N - 1, -1, -1):
-            if has_language_evidence(turns[i]):
-                return [turns[i]] + recent[1:]
+    if len(turns) <= WORDS_N or any(language_evidence(t) == 2 for t in recent):
+        return recent
+    fallback = None
+    for i in range(len(turns) - WORDS_N - 1, -1, -1):
+        score = language_evidence(turns[i])
+        if score == 2:
+            return [turns[i]] + recent[1:]
+        if score and fallback is None:
+            fallback = turns[i]
+    if fallback and not any(map(language_evidence, recent)):
+        return [fallback] + recent[1:]
     return recent
 
 

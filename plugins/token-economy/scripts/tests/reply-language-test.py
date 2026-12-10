@@ -120,6 +120,18 @@ class Language(unittest.TestCase):
                 self.assertIn("6. OK", ctx)
                 self.assertNotIn("7. ", ctx)
 
+    def test_one_word_replies_across_rotation(self):
+        preference = "Keep replying in Spanish."
+        for tail in (["OK", "👍", "Да", "Хорошо", "Ага", "OK"],
+                     ["OK", "👍", "Yep", "Great", "Thanks", "OK"]):
+            self.write([preference] + tail[:5], False)
+            self.hook("session-note.py", False, "PreCompact")
+            for size in range(1, 7):
+                self.write(tail[-size:], False)
+                ctx = self.hook("session-note.py")
+                self.assertIn(preference, ctx)
+                self.assertNotIn("7. ", ctx)
+
     def test_quoted_preference_is_distinct(self):
         letter = "Проверь письмо.\n\n> Клиент написал."
         request = "Keep replying in Spanish."
