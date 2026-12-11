@@ -17,7 +17,7 @@ Codex зовёт запускатель из папки состояния, за
 - `resolve_scope(root, payload)` — особая область сессии; заглушка: None;
 - `health_context(root, payload, event, normalize)` — зовётся, только если область задана;
 - `event_run(root, payload, event, command, matcher)` — защита от повтора одного события;
-- `before_run(context)` → {"env": {имя: значение или None}, "deny": причина, "missing_transcript": строка}.
+- `before_run(context)` (в context есть `remaining` — секунды до срока) → {"env": {имя: значение или None}, "deny": причина, "missing_transcript": строка}.
 Без политики проверки Claude просто выполняются. Сломанная политика — строка в systemMessage
 с путём файла, и проверки идут на заглушках.
 """
@@ -39,6 +39,8 @@ import sys
 import tempfile
 import time
 
+STARTED = time.monotonic()  # срок Codex идёт с запуска: git, политика и подготовка входят в него
+
 try:  # Windows: русский текст не должен ронять программу
     sys.stdout.reconfigure(encoding="utf-8")
 except (AttributeError, ValueError):
@@ -53,8 +55,25 @@ NO_BASH_TEXT = ("зеркало Claude ↔ Codex: не нашёл bash — по�
                 "без него проверки Claude в Codex не работают")
 SESSION_END_LIMIT = 2.5  # Codex закрывается быстро: проверка конца сессии не дольше
 KILL_WAIT = 2
+DEFAULT_TIMEOUT = 600
 
 ACTIVE_PROCESS = None
+
+# Сторож проверки — отдельный процесс в своей группе. Переходник держит его вход открытым;
+# конец входа без слова `done` значит, что Codex убил запускатель, и сторож гасит проверку с детьми.
+WATCH_CODE = """
+import os, signal, subprocess, sys
+pid = int(sys.argv[1])
+if sys.stdin.buffer.read():
+    sys.exit(0)
+if os.name == "nt":
+    subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, timeout=30)
+else:
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except OSError:
+        pass
+"""
 
 
 class Stubs:
@@ -149,6 +168,34 @@ def kill_tree(process):
     try:
         process.kill()
     except OSError:
+        pass
+
+
+def budget(event, timeout):
+    """Секунды на всю работу переходника: Codex обрывает запись по тому же сроку — на секунду короче."""
+    seconds = max(1.0, float(DEFAULT_TIMEOUT if timeout is None else timeout) - 1)
+    return min(seconds, SESSION_END_LIMIT) if event == "SessionEnd" else seconds
+
+
+def start_watch(pid):
+    """Сторож дерева проверки; None — сторожа нет, проверка всё равно идёт."""
+    options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
+    try:
+        return subprocess.Popen([sys.executable, "-I", "-S", "-c", WATCH_CODE, str(pid)], stdin=subprocess.PIPE,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options)
+    except OSError:
+        return None
+
+
+def stop_watch(watch):
+    """Проверка кончилась сама или убита переходником: сторожу — `done`, дерево не трогать."""
+    if watch is None:
+        return
+    try:
+        watch.stdin.write(b"done")
+        watch.stdin.close()
+        watch.wait(timeout=KILL_WAIT)
+    except (OSError, ValueError, subprocess.SubprocessError):
         pass
 
 
@@ -333,6 +380,7 @@ def execute(bash, command, payload, env, timeout, cwd):
                                stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env,
                                cwd=cwd, **options)
     ACTIVE_PROCESS = process
+    watch = start_watch(process.pid)
     try:
         out, err = process.communicate(json.dumps(payload, ensure_ascii=False), timeout=timeout)
         return process.returncode, out, err
@@ -345,10 +393,11 @@ def execute(bash, command, payload, env, timeout, cwd):
         return 124, out or "", f"Проверка не уложилась в {timeout:g} с и остановлена. " + (err or "")
     finally:
         stop_child()
+        stop_watch(watch)
         ACTIVE_PROCESS = None
 
 
-def _run_hooks(spec, payload, timeout_override, root, bash, execution, prepared):
+def _run_hooks(spec, payload, deadline, root, bash, execution, prepared):
     event = payload.get("hook_event_name") or spec["event"]
     payload["hook_event_name"] = event
     payload["session_id"] = POLICY["actor_id"](payload) or payload.get("session_id")
@@ -375,12 +424,6 @@ def _run_hooks(spec, payload, timeout_override, root, bash, execution, prepared)
     if not calls:
         return {}, 0
     command = spec["hook"]["command"]
-    timeout = timeout_override if timeout_override is not None else spec["hook"].get("timeout", 600)
-    # Codex обрывает проверку по тому же сроку — свой срок на секунду короче.
-    timeout = max(1, float(timeout) - 1)
-    if event == "SessionEnd":
-        timeout = min(timeout, SESSION_END_LIMIT)
-    deadline = time.monotonic() + timeout
     messages, context = [], []
     cache = platform.state_dir() / "transcripts"
     cache.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -461,7 +504,7 @@ def mapped_command(command, root):
     return command
 
 
-def prepare(root, payload, event, command, matcher, action):
+def prepare(root, payload, event, command, matcher, action, deadline):
     """Вход Codex → вызовы Claude и ответ `before_run` политики (до защиты от повтора)."""
     prepared = {"calls": [payload], "env": {}}
     if event in {"PreToolUse", "PostToolUse"}:
@@ -476,16 +519,18 @@ def prepare(root, payload, event, command, matcher, action):
     if hook is not None:
         answer = hook({"root": root, "payload": dict(payload), "event": event, "command": command,
                        "matcher": matcher, "calls": prepared["calls"] or [], "health": health,
-                       "quiet": action == "baseline-only"})
+                       "quiet": action == "baseline-only", "remaining": max(0.0, deadline - time.monotonic())})
         if isinstance(answer, dict):
             prepared.update({key: answer[key] for key in ("env", "deny", "missing_transcript") if key in answer})
     return prepared
 
 
-def run(spec, payload, timeout_override=None):
+def run(spec, payload, deadline=None):
     """Единственный исполнитель: назначение и личность читаются до перевода транскрипта."""
     payload = dict(payload)
     event = payload.get("hook_event_name") or spec["event"]
+    if deadline is None:
+        deadline = STARTED + budget(event, spec["hook"].get("timeout"))
     root = project_root(Path(payload.get("cwd") or os.getcwd()))
     command = mapped_command(spec["hook"]["command"], root)
     action, command, matcher = POLICY["plan_hook"](root, payload, event, command, spec.get("matcher", ""))
@@ -498,13 +543,13 @@ def run(spec, payload, timeout_override=None):
         (platform.state_dir() / NO_BASH_MARK).unlink()
     except OSError:
         pass
-    prepared = prepare(root, payload, event, command, matcher, action)
+    prepared = prepare(root, payload, event, command, matcher, action, deadline)
     spec = {**spec, "matcher": matcher, "hook": {**spec["hook"], "command": command}}
     with POLICY["event_run"](root, payload, event, command, matcher) as current:
         if current and current.repeated:
             return {}, 0
         execution = {"successful": True, "executed": False}
-        result, code = _run_hooks(spec, payload, timeout_override, root, bash, execution, prepared)
+        result, code = _run_hooks(spec, payload, deadline, root, bash, execution, prepared)
         specific = result.get("hookSpecificOutput", {})
         blocked = result.get("decision") == "block" or specific.get("permissionDecision") in {"ask", "deny"}
         if current and execution["executed"] and not blocked and execution["successful"]:
@@ -549,7 +594,7 @@ def main(argv=None):
             raise ValueError("вход проверки не объект JSON")
         if payload.get("hook_event_name", event) != event:
             raise ValueError("событие входа не совпадает с записью")
-        output, code = run(spec, payload, args.timeout)
+        output, code = run(spec, payload, STARTED + budget(event, args.timeout))
     except SystemExit:
         output, code = decision(event, "Ошибка переходника: неверные аргументы записи hooks.json", failure=True)
     except BaseException as error:  # noqa: BLE001 — сбой переходника не должен ронять сессию Codex

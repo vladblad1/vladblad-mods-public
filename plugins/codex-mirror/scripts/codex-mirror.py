@@ -169,7 +169,7 @@ def mirror_once(session_dir):
         cfg = settings.load(platform.config_dir())
         lines = report.Report()
         path = launcher.install(state_dir, PLUGIN_ROOT)
-        mirror = GuardedMirror(state_dir, cfg, lines, adapter_cmd=["python3", str(path)])
+        mirror = GuardedMirror(state_dir, cfg, lines, adapter_cmd=[launcher.PYTHON, str(path)])
         _sync_layer(mirror, core.global_layer())
         for project in _targets(session_dir, cfg):
             _sync_project(mirror, project)

@@ -1164,6 +1164,22 @@ def git_bash():
     return None
 
 
+# Ребёнок проверки пишет свой номер; в Git Bash — номер Windows из /proc, иначе номер bash.
+CHILD_SLEEP = 'sleep 30 & p=$!; cat "/proc/$p/winpid" > "$PID_FILE" 2>/dev/null || echo "$p" > "$PID_FILE"; wait'
+
+
+def process_alive(pid):
+    if ON_WINDOWS:
+        found = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True,
+                               timeout=30)
+        return str(pid) in found.stdout
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 class HookCommands(ProjectHome):
     """История 41: проверки начала сессии в обеих программах; на Windows `python3` бывает заглушкой Магазина."""
 
@@ -1279,18 +1295,49 @@ class StageB(ProjectHome):
             data.update(tool_name="exec_command", tool_input={"cmd": "ls"})
         return data
 
-    def codex_run(self, command, event="PreToolUse", **env):
-        """Как Codex зовёт запись `hooks.json`: команда, на входе JSON события."""
+    @staticmethod
+    def program(command):
+        """Слова записи для запуска: программа из записи; нет её на этой машине — шов: тот же Python."""
         words = shlex.split(command)
-        self.assertEqual(words[0], "python3")
-        env = self.child_env(CODEX_MIRROR_STATE=str(self.state), CODEX_MIRROR_CONFIG=str(self.config), **env)
-        return subprocess.run([sys.executable, *words[1:]], input=json.dumps(self.payload(event), ensure_ascii=False),
-                              capture_output=True, text=True, encoding="utf-8", env=env, timeout=60, cwd=self.home)
+        found = shutil.which(words[0])
+        if found:
+            return [found, *words[1:]]
+        rest = words[2:] if words[:2] == ["py", "-3"] else words[1:]
+        return [sys.executable, *rest]
+
+    def codex_env(self, **env):
+        return self.child_env(CODEX_MIRROR_STATE=str(self.state), CODEX_MIRROR_CONFIG=str(self.config), **env)
+
+    def codex_run(self, command, event="PreToolUse", stdin=None, **env):
+        """Как Codex зовёт запись `hooks.json`: команда для этой системы, на входе JSON события."""
+        text = json.dumps(self.payload(event), ensure_ascii=False) if stdin is None else stdin
+        return subprocess.run(self.program(command), input=text, capture_output=True, text=True, encoding="utf-8",
+                              env=self.codex_env(**env), timeout=60, cwd=self.home)
+
+    @staticmethod
+    def system_command(entry):
+        """Codex на Windows берёт `commandWindows`, на остальных системах — `command`."""
+        return entry["commandWindows"] if ON_WINDOWS else entry["command"]
 
     def only_entry(self, hooks, event="PreToolUse"):
         (group,) = hooks["hooks"][event]
         (entry,) = group["hooks"]
-        return entry["command"]
+        return self.system_command(entry)
+
+    def wait_pid(self, pid_file):
+        for _ in range(200):
+            text = pid_file.read_text(encoding="utf-8").strip() if pid_file.exists() else ""
+            if text.isdigit():
+                return int(text)
+            time.sleep(0.05)
+        self.fail("проверка не записала номер процесса")
+
+    def assert_dies(self, pid, seconds=10):
+        for _ in range(int(seconds / 0.1)):
+            if not process_alive(pid):
+                return
+            time.sleep(0.1)
+        self.fail(f"дочерний процесс {pid} жив")
 
     def need_bash(self):
         bash = git_bash()
@@ -1324,23 +1371,76 @@ class StageB(ProjectHome):
     def test_hung_check_stops_with_children(self):
         self.need_bash()
         pid_file = self.home / "child.pid"
-        self.claude_hooks('sleep 30 & echo $! > "$PID_FILE"; wait', timeout=2)
+        self.claude_hooks(CHILD_SLEEP, timeout=2)
         command = self.only_entry(self.mirror())
         start = time.monotonic()
         result = self.codex_run(command, PID_FILE=str(pid_file))
         self.assertLess(time.monotonic() - start, 15)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("systemMessage", json.loads(result.stdout))
-        if not ON_WINDOWS:  # номер процесса Git Bash на Windows не совпадает с номером Windows
-            pid = int(pid_file.read_text(encoding="utf-8"))
-            for _ in range(40):
-                try:
-                    os.kill(pid, 0)
-                except ProcessLookupError:
-                    break
-                time.sleep(0.05)
-            else:
-                self.fail(f"дочерний процесс {pid} жив")
+        self.assert_dies(self.wait_pid(pid_file))
+
+    def test_killed_launcher_leaves_no_children(self):
+        """Codex убил запускатель по своему сроку — проверка и её дети не переживают его."""
+        self.need_bash()
+        pid_file = self.home / "child.pid"
+        self.claude_hooks(CHILD_SLEEP, timeout=60)
+        command = self.only_entry(self.mirror())
+        process = subprocess.Popen(self.program(command), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, env=self.codex_env(PID_FILE=str(pid_file)), cwd=self.home)
+        try:
+            process.stdin.write(json.dumps(self.payload()).encode("utf-8"))
+            process.stdin.close()
+            pid = self.wait_pid(pid_file)
+        finally:
+            process.kill()
+            process.wait(timeout=10)
+        self.assert_dies(pid)
+
+    def test_deadline_counts_from_adapter_start(self):
+        """Подготовка политики съела срок — проверка не запускается, ответ приходит в срок Codex."""
+        self.need_bash()
+        policy = self.put("slow-policy.py", textwrap.dedent("""
+            import time
+
+            def before_run(context):
+                time.sleep(3)
+                return {}
+            """))
+        self.config.mkdir()
+        (self.config / "settings.json").write_text(json.dumps({"adapter_policy": str(policy)}), encoding="utf-8")
+        mark = self.home / "ran"
+        self.claude_hooks('touch "$MARK"', timeout=3)
+        command = self.only_entry(self.mirror())
+        start = time.monotonic()
+        result = self.codex_run(command, MARK=str(mark))
+        self.assertLess(time.monotonic() - start, 6)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("срок", json.loads(result.stdout)["systemMessage"])
+        self.assertFalse(mark.exists())
+
+    def test_empty_matcher_runs_for_every_tool(self):
+        """Пустой матчер Claude — «все инструменты»: запись без `--matcher64`, проверка идёт."""
+        self.need_bash()
+        mark = self.home / "ran"
+        self.claude_hooks('touch "$MARK"', matcher="")
+        command = self.only_entry(self.mirror())
+        self.assertNotIn("--matcher64", command)
+        result = self.codex_run(command, MARK=str(mark))
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, ""), result.stderr)
+        self.assertTrue(mark.exists())
+
+    def test_every_entry_has_windows_command(self):
+        """На Windows `python3` бывает заглушкой Магазина: у каждой записи есть `py -3` (как в codex/hooks.json)."""
+        self.claude_hooks("echo one", "echo two", matcher="")
+        hooks = self.mirror()
+        launcher_path = (self.state / self.launcher.LAUNCHER_NAME).as_posix()
+        for entry in hooks["hooks"]["PreToolUse"][0]["hooks"]:
+            self.assertTrue(entry["command"].startswith(f'python3 "{launcher_path}" '))
+            self.assertEqual(entry["commandWindows"], "py -3 " + entry["command"][len("python3 "):])
+        back = self.core.hooks_to_claude(hooks)
+        self.assertNotIn("commandWindows", json.dumps(back))
+        self.assertEqual([h["command"] for h in back["PreToolUse"][0]["hooks"]], ["echo one", "echo two"])
 
     def test_without_bash_one_line_once_then_silence(self):
         mark = self.home / "ran"
@@ -1391,10 +1491,7 @@ class StageB(ProjectHome):
     def test_broken_input_never_breaks_session(self):
         self.claude_hooks("echo one")
         command = self.only_entry(self.mirror())
-        words = shlex.split(command)
-        env = self.child_env(CODEX_MIRROR_STATE=str(self.state), CODEX_MIRROR_CONFIG=str(self.config))
-        result = subprocess.run([sys.executable, *words[1:]], input="не JSON", capture_output=True, text=True,
-                                encoding="utf-8", env=env, timeout=60)
+        result = self.codex_run(command, stdin="не JSON")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("systemMessage", json.loads(result.stdout))
 
@@ -1420,7 +1517,7 @@ class StageB(ProjectHome):
         self.claude_hooks('printf %s "$MIRROR_POLICY_VALUE" > "$OUT_FILE"', 'touch "$MARK" # skip-me')
         hooks = self.mirror()
         for entry in hooks["hooks"]["PreToolUse"][0]["hooks"]:
-            result = self.codex_run(entry["command"], OUT_FILE=str(out), MARK=str(mark))
+            result = self.codex_run(self.system_command(entry), OUT_FILE=str(out), MARK=str(mark))
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(out.read_text(encoding="utf-8"), "из политики PreToolUse")
         self.assertFalse(mark.exists())

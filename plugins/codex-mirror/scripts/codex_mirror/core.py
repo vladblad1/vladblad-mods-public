@@ -125,7 +125,8 @@ def hooks_to_claude(codex: dict) -> dict:
                     continue
                 if event in TOOL_EVENTS and "matcher" in parsed:
                     matcher = parsed["matcher"]
-                items.append({k: (parsed["claude-command"] if k == "command" else v) for k, v in hook.items()})
+                items.append({k: (parsed["claude-command"] if k == "command" else v) for k, v in hook.items()
+                              if k != "commandWindows"})
             new = {} if matcher is None else {"matcher": matcher}
             new["hooks"] = items
             new.update({k: v for k, v in group.items() if k not in {"matcher", "hooks"}})
@@ -557,7 +558,13 @@ class Mirror:
                         continue
                     line = launcher.command_line(self.adapter_cmd, event, hook.get("timeout"), hook["command"],
                                                  group.get("matcher"))
-                    items.append({k: (line if k == "command" else v) for k, v in hook.items()})
+                    item = {}
+                    for key, value in hook.items():
+                        item[key] = line if key == "command" else value
+                        windows = launcher.windows_line(line) if key == "command" else None
+                        if windows:
+                            item["commandWindows"] = windows
+                    items.append(item)
                 if not items:
                     continue
                 new = {}

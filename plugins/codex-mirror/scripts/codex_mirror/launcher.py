@@ -17,6 +17,8 @@ from codex_mirror import platform
 LAUNCHER_NAME = "launcher.py"
 ROOT_NAME = "plugin-root.txt"
 ADAPTER_REL = "scripts/codex-hook-adapter.py"
+PYTHON = "python3"
+WINDOWS_PYTHON = "py -3"  # как в `codex/hooks.json` плагина
 DEFAULT_TIMEOUT = 600  # столько ждёт Codex, когда у проверки Claude нет своего срока
 
 # Текст запускателя. Меняется только вместе с форматом записи в `hooks.json`.
@@ -78,7 +80,7 @@ def arguments(event: str, timeout, claude_cmd: str, matcher: str | None) -> list
     """Слова записи после пути запускателя: ни кавычек, ни `$`, ни `|`."""
     words = ["--event", event, "--timeout", str(timeout if timeout is not None else DEFAULT_TIMEOUT),
              "--cmd64", _b64(claude_cmd)]
-    if matcher is not None:
+    if matcher:  # пустой матчер Claude значит «все»: флаг не нужен, а пустое значение сломало бы разбор
         words += ["--matcher64", _b64(matcher)]
     return words
 
@@ -89,8 +91,14 @@ def command_line(prefix: list[str], event: str, timeout, claude_cmd: str, matche
     return " ".join(head + arguments(event, timeout, claude_cmd, matcher))
 
 
+def windows_line(line: str) -> str | None:
+    """Та же запись для Windows: `python3` там бывает заглушкой Магазина, поэтому `py -3`."""
+    head = f"{PYTHON} "
+    return WINDOWS_PYTHON + " " + line[len(head):] if line.startswith(head) else None
+
+
 def codex_command(state_dir: Path, event: str, timeout: int, claude_cmd: str, matcher: str | None) -> str:
-    return command_line(["python3", str(Path(state_dir) / LAUNCHER_NAME)], event, timeout, claude_cmd, matcher)
+    return command_line([PYTHON, str(Path(state_dir) / LAUNCHER_NAME)], event, timeout, claude_cmd, matcher)
 
 
 def decode(text: str) -> str | None:
