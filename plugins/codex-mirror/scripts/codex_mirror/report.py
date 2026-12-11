@@ -70,6 +70,8 @@ def _send(command: str, text: str) -> str | None:
         argv = shlex.split(command, posix=not platform.WINDOWS)
     except ValueError as error:
         return f"команда не разбирается: {error}"
+    if platform.WINDOWS:  # без posix кавычки остаются в слове, а с ними программа не находится
+        argv = [word[1:-1] if len(word) > 1 and word[0] == word[-1] and word[0] in "\"'" else word for word in argv]
     if not argv:
         return "команда пустая"
     try:
