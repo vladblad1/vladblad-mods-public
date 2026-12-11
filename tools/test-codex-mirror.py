@@ -1275,10 +1275,16 @@ class Package(unittest.TestCase):
         pattern = re.compile(r"vladblad|/Users/|life-os|lifeos|life_os|ceo-os|ceoos|нео\b|reminders|homebrew|memory_guard",
                              re.IGNORECASE)
         allowed = re.compile(r'^\s*("name": "vladblad1"|"repository": "https://github\.com/vladblad1/vladblad-mods-public"),?$')
+        catalog = ("vladblad1/vladblad-mods-public", "vladblad-mods-public")  # адрес открытого каталога в командах установки
+        docs = {"README.md", "README.ru.md", "CHANGELOG.md"}
         found = []
         for path in sorted(p for p in PLUGIN.rglob("*") if p.is_file()):
             for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                if pattern.search(line) and not (path.name == "plugin.json" and allowed.match(line)):
+                checked = line
+                if path.parent == PLUGIN and path.name in docs:
+                    for address in catalog:
+                        checked = checked.replace(address, "")
+                if pattern.search(checked) and not (path.name == "plugin.json" and allowed.match(line)):
                     found.append(f"{path.relative_to(REPO)}:{number}: {line.strip()}")
         self.assertEqual(found, [])
 
