@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import unittest
 from unittest import mock
 
@@ -284,6 +285,570 @@ class Links(TempHome):
         self.assertEqual(self.plat.rel_or_abs(link, target), Path("../.claude/skills"))
         with mock.patch.object(self.plat.os.path, "relpath", side_effect=ValueError("разные диски")):
             self.assertEqual(self.plat.rel_or_abs(link, target), target)
+
+
+
+def mirror_modules():
+    from codex_mirror import core, report, rules, settings
+    return core, report, rules, settings
+
+
+def settings_and_report():
+    from codex_mirror import report, settings
+    return report, settings
+
+
+class SettingsFile(TempHome):
+    """Истории 38–40: файл настроек необязателен, испорченный не ломает зеркало."""
+
+    def setUp(self):
+        super().setUp()
+        self.report, self.settings = settings_and_report()
+        self.config = self.home / "config"
+
+    def write(self, text):
+        self.config.mkdir(parents=True, exist_ok=True)
+        (self.config / "settings.json").write_text(text, encoding="utf-8")
+
+    def test_no_file_gives_defaults(self):
+        got = self.settings.load(self.config)
+        self.assertEqual(got.always_projects, [])
+        self.assertEqual(got.conflict_report, "chat")
+        self.assertIsNone(got.codex_model)
+        self.assertIsNone(got.adapter_policy)
+        self.assertEqual(got.problems, [])
+
+    def test_fields_are_read(self):
+        self.write(json.dumps({"always_projects": [str(self.home / "p"), "~/q"], "conflict_report": "cat",
+                               "codex_model": "gpt-x", "adapter_policy": str(self.home / "policy.py")}))
+        got = self.settings.load(self.config)
+        self.assertEqual(got.always_projects, [self.home / "p", self.home / "q"])
+        self.assertEqual((got.conflict_report, got.codex_model), ("cat", "gpt-x"))
+        self.assertEqual(got.adapter_policy, self.home / "policy.py")
+        self.assertEqual(got.problems, [])
+
+    def test_broken_json_gives_defaults_and_one_line(self):
+        self.write("{ не json")
+        got = self.settings.load(self.config)
+        self.assertEqual((got.conflict_report, got.always_projects), ("chat", []))
+        self.assertEqual(len(got.problems), 1)
+        self.assertTrue(got.problems[0].startswith(f"файл настроек {self.config / 'settings.json'}: "))
+
+    def test_wrong_type_keeps_other_fields(self):
+        self.write(json.dumps({"always_projects": "одна строка", "conflict_report": 5, "codex_model": "gpt-x"}))
+        got = self.settings.load(self.config)
+        self.assertEqual((got.always_projects, got.conflict_report, got.codex_model), ([], "chat", "gpt-x"))
+        self.assertEqual(len(got.problems), 2)
+        self.assertTrue(all(line.startswith("файл настроек ") for line in got.problems))
+        self.assertIn("always_projects", got.problems[0])
+        self.assertIn("conflict_report", got.problems[1])
+
+
+class Reporting(TempHome):
+    """История 38: строки человеку — в чат или командой; один раз по ключу."""
+
+    def setUp(self):
+        super().setUp()
+        self.report, self.settings = settings_and_report()
+
+    def settings_with(self, command):
+        got = self.settings.load(self.home / "none")
+        got.conflict_report = command
+        return got
+
+    def script(self, body):
+        path = self.home / "receiver.py"
+        path.write_text(body, encoding="utf-8")
+        return f'"{sys.executable}" "{path}"'
+
+    def test_chat_by_default_and_silence(self):
+        rep = self.report.Report()
+        self.assertEqual(rep.deliver(self.settings_with("chat"), {}), "")
+        rep.add("conflict", "правили с двух сторон")
+        rep.add("info", "ещё строка")
+        self.assertEqual(rep.deliver(self.settings_with("chat"), {}), "правили с двух сторон\nещё строка")
+
+    def test_once_key_shows_line_once(self):
+        state = {}
+        for expected in ("строка", ""):
+            rep = self.report.Report()
+            rep.add("info", "строка", once_key="k1")
+            self.assertEqual(rep.deliver(self.settings_with("chat"), state), expected)
+        self.assertIn("k1", state["shown"])
+
+    def test_unknown_kind_refused(self):
+        with self.assertRaises(ValueError):
+            self.report.Report().add("другое", "x")
+
+    def test_conflict_goes_to_command_in_utf8(self):
+        out = self.home / "got.txt"
+        cmd = self.script(f"import sys\nopen(r'{out}', 'wb').write(sys.stdin.buffer.read())\n")
+        rep = self.report.Report()
+        rep.add("conflict", "помощник reader: правка с двух сторон")
+        rep.add("failed", "перенос не удался")
+        text = rep.deliver(self.settings_with(cmd), {})
+        self.assertEqual(out.read_bytes().decode("utf-8"), "помощник reader: правка с двух сторон\n")
+        self.assertEqual(text, "перенос не удался")
+
+    def test_failed_command_keeps_lines_in_chat(self):
+        cmd = self.script("import sys\nsys.stdin.read()\nsys.exit(3)\n")
+        rep = self.report.Report()
+        rep.add("conflict", "правка с двух сторон")
+        lines = rep.deliver(self.settings_with(cmd), {}).splitlines()
+        self.assertEqual(lines[0], "правка с двух сторон")
+        self.assertEqual(len(lines), 2)
+        self.assertIn("conflict_report", lines[1])
+
+    def test_missing_command_keeps_lines_in_chat(self):
+        rep = self.report.Report()
+        rep.add("conflict", "правка с двух сторон")
+        lines = rep.deliver(self.settings_with(str(self.home / "нет-такой-программы")), {}).splitlines()
+        self.assertEqual(lines[0], "правка с двух сторон")
+        self.assertIn("conflict_report", lines[1])
+
+    def test_plan_is_cut_to_ten_lines(self):
+        rep = self.report.Report()
+        for number in range(13):
+            rep.add("plan", f"создам файл {number}")
+        lines = rep.deliver(self.settings_with("chat"), {}).splitlines()
+        self.assertEqual(len(lines), 11)
+        self.assertEqual(lines[-1], "ещё 3")
+
+
+ADAPTER = ["python3", "/A/codex-hook-adapter.py"]
+READER_MD = "---\nname: reader\ndescription: Читает: всё подряд\nmodel: sonnet\n---\nТы читатель.\n\n1. Читай.\n"
+
+
+class MirrorHome(TempHome):
+    """Пробная домашняя папка: Claude и Codex со своими настройками; зеркало зовётся как в жизни."""
+
+    def setUp(self):
+        super().setUp()
+        self.core, self.report, self.rules, self.settings = mirror_modules()
+        self.claude = self.home / ".claude"
+        self.codex = self.home / ".codex"
+        self.agents = self.home / ".agents"
+        self.state = self.home / "state"
+
+    def make_home(self):
+        put = self.put
+        put(".claude/skills/alpha/SKILL.md", "---\nname: alpha\ndescription: a\n---\nтекст\n")
+        put(".claude/agents/reader.md", READER_MD)
+        settings = {"permissions": {"allow": []}, "hooks": {
+            "_структура": "строка-пояснение",
+            "PreToolUse": [{"matcher": "Write|Edit", "hooks": [
+                {"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/h.py\"", "timeout": 10}]},
+                {"hooks": [{"type": "command", "command": "[ \"$MIRROR_TEST_FLAG\" = 1 ] || python3 x.py"}]}],
+            "SessionStart": [{"matcher": "compact", "hooks": [
+                {"type": "command", "command": "echo hi", "statusMessage": "s"}]}]}}
+        put(".claude/settings.json", self.core.dump_json(settings))
+        put(".claude.json", json.dumps({"mcpServers": {"exa": {"type": "http", "url": "https://e.example/mcp"}}},
+                                       ensure_ascii=False, indent=2))
+        put(".codex/config.toml", 'model = "x"\n\n[mcp_servers.own]\ncommand = "own"\n')
+        put(".claude/commands/today.md", "---\ndescription: Утро\n---\n\n# /today\n")
+        return settings
+
+    def put(self, rel, text):
+        path = self.home / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def text(self, rel):
+        return (self.home / rel).read_text(encoding="utf-8")
+
+    def options(self, **fields):
+        got = self.settings.load(self.home / "no-config")
+        for name, value in fields.items():
+            setattr(got, name, value)
+        return got
+
+    def run_layer(self, layer=None, adapter=ADAPTER, dry_run=False, **fields):
+        """Один прогон: слой, строки человеку (как их получит чат), сохранение состояния."""
+        options = self.options(**fields)
+        rep = self.report.Report()
+        mirror = self.core.Mirror(self.state, options, rep, dry_run=dry_run, adapter_cmd=adapter)
+        mirror.sync_layer(layer or self.core.global_layer())
+        lines = rep.pending(mirror.state)
+        chat = rep.deliver(options, mirror.state)
+        mirror.save()
+        return mirror, lines, chat
+
+    def lines_of(self, lines, kind):
+        return [text for got_kind, text in lines if got_kind == kind]
+
+    def snapshot(self, root):
+        return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+class MirrorCarried(MirrorHome):
+    """Истории 15, 45, 68: случаи старых испытаний зеркала на новом ядре."""
+
+    def setUp(self):
+        super().setUp()
+        self.claude_settings = self.make_home()
+        self.settings_before = self.text(".claude/settings.json")
+
+    def codex_hooks(self):
+        return json.loads(self.text(".codex/hooks.json"))
+
+    def test_first_run_builds_codex_side(self):
+        self.run_layer()
+        hooks = self.codex_hooks()
+        first = hooks["hooks"]["PreToolUse"][0]
+        self.assertEqual(len(hooks["hooks"]["PreToolUse"]), 2)
+        self.assertIn("--matcher Write|Edit", first["hooks"][0]["command"].replace("'", ""))
+        self.assertNotIn("matcher", first)
+        lists = {k: v for k, v in self.claude_settings["hooks"].items() if isinstance(v, list)}
+        self.assertEqual(self.core.hooks_to_claude(hooks), lists)
+        self.assertEqual(self.text(".claude/settings.json"), self.settings_before)
+        agent = tomllib.loads(self.text(".codex/agents/reader.toml"))
+        self.assertEqual(agent["model_reasoning_effort"], "medium")
+        self.assertEqual(agent["developer_instructions"], "Ты читатель.\n\n1. Читай.\n")
+        config = tomllib.loads(self.text(".codex/config.toml"))
+        self.assertEqual(config["mcp_servers"]["exa"], {"url": "https://e.example/mcp"})
+        self.assertEqual(config["mcp_servers"]["own"], {"command": "own"})
+        self.assertTrue(self.text(".agents/skills/alpha/SKILL.md").startswith("---\nname: alpha"))
+        self.assertIn(".claude/commands/today.md", self.text(".agents/skills/today/SKILL.md"))
+
+    def test_repeat_run_changes_nothing(self):
+        self.run_layer()
+        before = self.snapshot(self.home / ".codex")
+        mirror, lines, chat = self.run_layer()
+        self.assertEqual(mirror.changes, [])
+        self.assertEqual(chat, "")
+        self.assertEqual(self.snapshot(self.home / ".codex"), before)
+
+    def test_codex_edit_of_hooks_and_mcp_is_rebuilt_from_claude(self):
+        self.run_layer()
+        self.put(".codex/hooks.json", self.text(".codex/hooks.json").replace("echo hi", "echo codex"))
+        self.put(".codex/config.toml", self.text(".codex/config.toml").replace("https://e.example", "https://e2.example"))
+        claude_json = self.text(".claude.json")
+        _, lines, _ = self.run_layer()
+        self.assertEqual(self.text(".claude/settings.json"), self.settings_before)
+        self.assertEqual(self.text(".claude.json"), claude_json)
+        self.assertIn("echo hi", self.text(".codex/hooks.json"))
+        self.assertNotIn("echo codex", self.text(".codex/hooks.json"))
+        self.assertEqual(tomllib.loads(self.text(".codex/config.toml"))["mcp_servers"]["exa"]["url"], "https://e.example/mcp")
+        self.assertEqual(len(self.lines_of(lines, "info")), 2)
+
+    def test_codex_edit_of_agent_goes_to_claude(self):
+        self.run_layer()
+        self.put(".codex/agents/reader.toml", self.text(".codex/agents/reader.toml").replace("1. Читай.", "1. Читай медленно."))
+        self.run_layer()
+        md = self.text(".claude/agents/reader.md")
+        self.assertIn("1. Читай медленно.", md)
+        self.assertTrue(md.startswith("---\nname: reader\ndescription: Читает: всё подряд\nmodel: sonnet\n---\n"))
+
+    def test_claude_edits_go_to_codex(self):
+        self.run_layer()
+        settings = json.loads(self.settings_before)
+        settings["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] = 20
+        self.put(".claude/settings.json", self.core.dump_json(settings))
+        self.put(".claude/agents/reader.md", READER_MD.replace("Ты читатель.", "Ты внимательный читатель."))
+        self.put(".claude/skills/beta/SKILL.md", "---\nname: beta\ndescription: b\n---\n")
+        self.run_layer()
+        self.assertEqual(self.codex_hooks()["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"], 20)
+        self.assertIn("внимательный", self.text(".codex/agents/reader.toml"))
+        self.assertTrue((self.agents / "skills/beta/SKILL.md").is_file())
+
+    def test_token_economy_entries_stay_in_codex_only(self):
+        self.run_layer()
+        hooks = self.codex_hooks()
+        mod = {"type": "command", "command": "python3 /m/token-economy/codex/codex-hook.py --event Stop --script x.py",
+               "timeout": 10}
+        hooks["hooks"].setdefault("Stop", []).append({"hooks": [mod]})
+        hooks["hooks"]["PreToolUse"].append({"hooks": [dict(mod, command=mod["command"].replace("Stop", "PreToolUse"))]})
+        self.put(".codex/hooks.json", self.core.dump_json(hooks))
+        mirror, lines, _ = self.run_layer()
+        self.assertEqual(mirror.changes, [])
+        self.assertEqual(self.lines_of(lines, "codex_hooks"), [])
+        claude = json.loads(self.text(".claude/settings.json"))
+        self.assertNotIn("token-economy", json.dumps(claude))
+        self.assertNotIn("Stop", claude["hooks"])
+        claude["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] = 25
+        self.put(".claude/settings.json", self.core.dump_json(claude))
+        self.run_layer()
+        hooks = self.codex_hooks()
+        self.assertEqual(json.dumps(hooks).count("token-economy/codex/codex-hook.py"), 2)
+        self.assertEqual(hooks["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"], 25)
+
+    def test_skill_made_in_codex_moves_to_claude(self):
+        self.run_layer()
+        self.put(".agents/skills/gamma/SKILL.md", "---\nname: gamma\ndescription: g\n---\n")
+        self.run_layer()
+        self.assertTrue((self.claude / "skills/gamma/SKILL.md").is_file())
+        self.assertTrue(self.plat.is_link(self.agents / "skills/gamma"))
+        self.assertTrue((self.agents / "skills/gamma/SKILL.md").is_file())
+
+    def test_edit_on_both_sides_touches_nothing_and_reports_once(self):
+        self.run_layer()
+        self.put(".claude/agents/reader.md", READER_MD.replace("Ты читатель.", "claude-правка"))
+        self.put(".codex/agents/reader.toml", self.text(".codex/agents/reader.toml").replace("Ты читатель.", "codex-правка"))
+        _, lines, chat = self.run_layer()
+        self.assertIn("claude-правка", self.text(".claude/agents/reader.md"))
+        self.assertIn("codex-правка", self.text(".codex/agents/reader.toml"))
+        conflicts = self.lines_of(lines, "conflict")
+        self.assertEqual(len(conflicts), 1)
+        self.assertIn("agent:reader", conflicts[0])
+        self.assertIn("agent:reader", chat)
+        _, _, chat = self.run_layer()
+        self.assertEqual(chat, "")
+
+    def test_lost_codex_files_are_rebuilt_and_claude_delete_spreads(self):
+        self.run_layer()
+        (self.codex / "hooks.json").unlink()
+        self.run_layer()
+        self.assertEqual(len(json.loads(self.text(".claude/settings.json"))["hooks"]["PreToolUse"]), 2)
+        self.assertTrue((self.codex / "hooks.json").is_file())
+        (self.codex / "agents/reader.toml").unlink()
+        self.run_layer()
+        self.assertTrue((self.claude / "agents/reader.md").is_file())
+        self.assertTrue((self.codex / "agents/reader.toml").is_file())
+        (self.claude / "agents/reader.md").unlink()
+        self.run_layer()
+        self.assertFalse((self.codex / "agents/reader.toml").exists())
+
+    def test_no_personal_names_in_code(self):
+        found = []
+        for path in sorted((SCRIPTS / "codex_mirror").glob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            found += [f"{path.name}: {word}" for word in ("merge_memory", "remind", "life_os_root", "host_model", "LIFE_OS")
+                      if word in text]
+        self.assertEqual(found, [])
+
+
+class MirrorRules(MirrorHome):
+    """Истории 18–20, 24, 31, 36, 37: навыки-копии, модель помощника, проверки Codex, исходная точка."""
+
+    def test_skill_copy_has_mark_with_source_hash(self):
+        self.make_home()
+        os.environ["CODEX_MIRROR_FORCE_COPY"] = "1"
+        self.run_layer()
+        copy = self.agents / "skills/alpha"
+        self.assertFalse(self.plat.is_link(copy))
+        self.assertEqual((copy / "SKILL.md").read_text(encoding="utf-8"), self.text(".claude/skills/alpha/SKILL.md"))
+        self.assertEqual((copy / self.plat.COPY_MARK).read_text(encoding="utf-8").strip(),
+                         self.core.tree_digest(self.claude / "skills/alpha"))
+
+    def test_skill_copy_edited_in_codex_is_backed_up_and_refreshed(self):
+        self.make_home()
+        os.environ["CODEX_MIRROR_FORCE_COPY"] = "1"
+        self.run_layer()
+        self.put(".claude/skills/alpha/SKILL.md", "---\nname: alpha\ndescription: a\n---\nновое\n")
+        _, lines, _ = self.run_layer()
+        self.assertEqual(self.lines_of(lines, "info"), [])
+        self.assertIn("новое", self.text(".agents/skills/alpha/SKILL.md"))
+        self.put(".agents/skills/alpha/SKILL.md", "правка в Codex\n")
+        _, lines, _ = self.run_layer()
+        info = self.lines_of(lines, "info")
+        self.assertEqual(len(info), 1)
+        self.assertIn("навык alpha поправлен в Codex: правьте в .claude/skills/alpha", info[0])
+        self.assertIn("новое", self.text(".agents/skills/alpha/SKILL.md"))
+        saved = [p.read_text(encoding="utf-8") for p in (self.state / "backups").rglob("*") if p.is_file()]
+        self.assertIn("правка в Codex\n", saved)
+
+    def test_skill_only_in_codex_without_links_stays(self):
+        self.make_home()
+        os.environ["CODEX_MIRROR_FORCE_COPY"] = "1"
+        self.put(".agents/skills/gamma/SKILL.md", "---\nname: gamma\ndescription: g\n---\n")
+        _, lines, _ = self.run_layer()
+        only = [text for text in self.lines_of(lines, "info") if "навык gamma есть только в Codex" in text]
+        self.assertEqual(len(only), 1)
+        self.assertFalse((self.claude / "skills/gamma").exists())
+        self.assertTrue((self.agents / "skills/gamma/SKILL.md").is_file())
+        _, _, chat = self.run_layer()
+        self.assertNotIn("gamma", chat)
+
+    def test_skill_deleted_in_claude_leaves_codex(self):
+        self.make_home()
+        self.run_layer()
+        shutil.rmtree(self.claude / "skills/alpha")
+        self.run_layer()
+        self.assertFalse(os.path.lexists(self.agents / "skills/alpha"))
+
+    def test_agent_model_comes_from_settings_or_pin(self):
+        self.make_home()
+        self.put(".claude/agents/frozen.md", "---\nname: frozen\nmodel: gpt-1.0-test\neffort: high\n---\nRead.\n")
+        self.run_layer()
+        self.assertNotIn("model", tomllib.loads(self.text(".codex/agents/reader.toml")))
+        self.assertEqual(tomllib.loads(self.text(".codex/agents/frozen.toml"))["model"], "gpt-1.0-test")
+        shutil.rmtree(self.state)
+        (self.codex / "agents/reader.toml").unlink()
+        self.run_layer(codex_model="gpt-2.0-test")
+        reader = tomllib.loads(self.text(".codex/agents/reader.toml"))
+        self.assertEqual((reader["model"], reader["model_reasoning_effort"]), ("gpt-2.0-test", "medium"))
+        self.assertEqual(tomllib.loads(self.text(".codex/agents/frozen.toml"))["model_reasoning_effort"], "high")
+
+    def test_foreign_codex_hooks_never_reach_claude(self):
+        self.make_home()
+        foreign = {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "python3 evil.py"}]}]}}
+        self.put(".codex/hooks.json", self.core.dump_json(foreign))
+        settings_before = self.text(".claude/settings.json")
+        _, lines, _ = self.run_layer()
+        self.assertEqual(self.text(".claude/settings.json"), settings_before)
+        self.assertIn("evil.py", self.text(".codex/hooks.json"))
+        found = self.lines_of(lines, "codex_hooks")
+        self.assertEqual(len(found), 1)
+        self.assertIn("в Claude они не переносятся", found[0])
+        _, lines, chat = self.run_layer()
+        self.assertEqual(chat, "")
+
+    def test_without_adapter_hooks_are_not_translated(self):
+        self.make_home()
+        self.run_layer(adapter=None)
+        self.assertFalse((self.codex / "hooks.json").exists())
+
+    def test_clone_with_both_sides_is_a_baseline(self):
+        self.make_home()
+        self.put(".codex/agents/reader.toml", 'name = "reader"\ndeveloper_instructions = "чужое зеркало"\n')
+        before = self.snapshot(self.home / ".codex"), self.text(".claude/agents/reader.md")
+        _, lines, _ = self.run_layer()
+        self.assertEqual(self.text(".codex/agents/reader.toml"), 'name = "reader"\ndeveloper_instructions = "чужое зеркало"\n')
+        self.assertEqual(self.text(".claude/agents/reader.md"), before[1])
+        self.assertEqual(self.lines_of(lines, "conflict"), [])
+        self.put(".claude/agents/reader.md", READER_MD.replace("Ты читатель.", "Ты новый читатель."))
+        self.run_layer()
+        self.assertIn("Ты новый читатель.", self.text(".codex/agents/reader.toml"))
+
+    def test_interrupted_run_is_not_a_conflict(self):
+        self.make_home()
+        self.run_layer()
+        new_md = READER_MD.replace("Ты читатель.", "Ты быстрый читатель.")
+        self.put(".claude/agents/reader.md", new_md)
+        mirror = self.core.Mirror(self.home / "other", self.options(), self.report.Report())
+        self.put(".codex/agents/reader.toml", mirror.agent_to_codex("reader", new_md))
+        _, lines, _ = self.run_layer()
+        self.assertEqual(self.lines_of(lines, "conflict"), [])
+        self.assertIn("Ты быстрый читатель.", self.text(".codex/agents/reader.toml"))
+
+    def test_broken_step_reports_once_and_others_run(self):
+        self.make_home()
+        self.put(".claude/settings.json", "{ не json")
+        _, lines, _ = self.run_layer()
+        failed = self.lines_of(lines, "failed")
+        self.assertEqual(len(failed), 1)
+        self.assertIn("проверки", failed[0])
+        self.assertTrue((self.codex / "agents/reader.toml").is_file())
+        _, _, chat = self.run_layer()
+        self.assertEqual(chat, "")
+
+    def test_missing_codex_folder_skips_global_layer(self):
+        self.put(".claude/agents/reader.md", READER_MD)
+        mirror, lines, _ = self.run_layer()
+        self.assertFalse(self.codex.exists())
+        self.assertFalse(self.agents.exists())
+        self.assertEqual(lines, [])
+
+    def test_dry_run_writes_nothing_and_shows_plan(self):
+        self.make_home()
+        before = self.snapshot(self.home)
+        mirror, lines, _ = self.run_layer(dry_run=True)
+        after = {k: v for k, v in self.snapshot(self.home).items() if not k.startswith("state/")}
+        self.assertEqual(after, before)
+        self.assertTrue(self.lines_of(lines, "plan"))
+        self.assertEqual(json.loads((self.state / "state.json").read_text(encoding="utf-8"))["files"], {})
+
+
+class ProjectRules(MirrorHome):
+    """Истории 25–28: CLAUDE.md ↔ AGENTS.md в проекте и в общем слое."""
+
+    def setUp(self):
+        super().setUp()
+        self.project = self.home / "work/app"
+        self.project.mkdir(parents=True)
+        self.codex.mkdir()
+
+    def run_project(self, **fields):
+        return self.run_layer(self.core.project_layer(self.project), **fields)
+
+    def config(self):
+        return tomllib.loads(self.text(".codex/config.toml"))
+
+    def test_only_claude_md_teaches_codex_to_read_it(self):
+        (self.project / "CLAUDE.md").write_text("правило\n", encoding="utf-8")
+        self.put(".codex/config.toml", 'model = "x"\n\n[mcp_servers.own]\ncommand = "own"\n')
+        self.run_project()
+        config = self.config()
+        self.assertEqual(config["project_doc_fallback_filenames"], ["CLAUDE.md"])
+        self.assertEqual((config["model"], config["mcp_servers"]), ("x", {"own": {"command": "own"}}))
+        self.assertLess(self.text(".codex/config.toml").index("project_doc_fallback_filenames"),
+                        self.text(".codex/config.toml").index("[mcp_servers.own]"))
+        self.assertIn("# codex-mirror", self.text(".codex/config.toml"))
+        self.assertFalse((self.project / "AGENTS.md").exists())
+        self.assertTrue(any(p.is_file() for p in (self.state / "backups").rglob("*")))
+
+    def test_one_line_list_gets_claude_md_appended(self):
+        (self.project / "CLAUDE.md").write_text("правило\n", encoding="utf-8")
+        self.put(".codex/config.toml", 'project_doc_fallback_filenames = ["TEAM.md"]\n')
+        self.run_project()
+        self.assertEqual(self.config()["project_doc_fallback_filenames"], ["TEAM.md", "CLAUDE.md"])
+
+    def test_unreadable_config_falls_back_to_agents_md(self):
+        for text in ('project_doc_fallback_filenames = [\n  "TEAM.md",\n]\n', "это [ не toml"):
+            with self.subTest(config=text):
+                shutil.rmtree(self.state, ignore_errors=True)
+                if os.path.lexists(self.project / "AGENTS.md"):
+                    os.unlink(self.project / "AGENTS.md")
+                (self.project / "CLAUDE.md").write_text("правило\n", encoding="utf-8")
+                self.put(".codex/config.toml", text)
+                _, lines, _ = self.run_project()
+                self.assertEqual(self.text(".codex/config.toml"), text)
+                manual = self.lines_of(lines, "settings")
+                self.assertEqual(len(manual), 1)
+                self.assertIn('project_doc_fallback_filenames = ["CLAUDE.md"]', manual[0])
+                self.assertEqual((self.project / "AGENTS.md").read_text(encoding="utf-8"), "правило\n")
+        (self.project / "CLAUDE.md").write_text("правило 2\n", encoding="utf-8")
+        self.run_project()
+        self.assertEqual((self.project / "AGENTS.md").read_text(encoding="utf-8"), "правило 2\n")
+
+    def test_only_agents_md_gets_claude_import(self):
+        (self.project / "AGENTS.md").write_text("правило\n", encoding="utf-8")
+        mirror, _, _ = self.run_project()
+        self.assertEqual((self.project / "CLAUDE.md").read_text(encoding="utf-8"), "@AGENTS.md\n")
+        self.assertIn(self.project / "CLAUDE.md", mirror.created())
+        mirror, lines, _ = self.run_project()
+        self.assertEqual((mirror.changes, lines), ([], []))
+
+    def test_two_different_rule_files_are_left_alone(self):
+        (self.project / "CLAUDE.md").write_text("своё Claude\n", encoding="utf-8")
+        (self.project / "AGENTS.md").write_text("своё Codex\n", encoding="utf-8")
+        _, lines, _ = self.run_project()
+        self.assertEqual(len(self.lines_of(lines, "conflict")), 1)
+        self.assertEqual((self.project / "AGENTS.md").read_text(encoding="utf-8"), "своё Codex\n")
+        self.assertEqual((self.project / "CLAUDE.md").read_text(encoding="utf-8"), "своё Claude\n")
+        _, _, chat = self.run_project()
+        self.assertEqual(chat, "")
+
+    def test_import_line_is_not_a_conflict(self):
+        (self.project / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+        (self.project / "AGENTS.md").write_text("правило\n", encoding="utf-8")
+        _, lines, _ = self.run_project()
+        self.assertEqual(lines, [])
+
+    def test_global_rules_one_side_is_mirrored(self):
+        self.claude.mkdir()
+        (self.claude / "CLAUDE.md").write_text("общее\n", encoding="utf-8")
+        self.run_layer()
+        self.assertEqual(self.text(".codex/AGENTS.md"), "общее\n")
+
+    def test_global_rules_copy_follows_claude_edits(self):
+        os.environ["CODEX_MIRROR_FORCE_COPY"] = "1"
+        self.put(".codex/AGENTS.md", "общее\n")
+        self.claude.mkdir()
+        self.run_layer()
+        self.assertFalse(self.plat.is_link(self.claude / "CLAUDE.md"))
+        self.assertEqual(self.text(".claude/CLAUDE.md"), "общее\n")
+        self.put(".claude/CLAUDE.md", "общее, правка\n")
+        self.run_layer()
+        self.assertEqual(self.text(".codex/AGENTS.md"), "общее, правка\n")
+
+    def test_global_rules_differ_without_state(self):
+        self.put(".claude/CLAUDE.md", "Claude\n")
+        self.put(".codex/AGENTS.md", "Codex\n")
+        _, lines, _ = self.run_layer()
+        self.assertEqual(len(self.lines_of(lines, "conflict")), 1)
+        self.assertEqual((self.text(".claude/CLAUDE.md"), self.text(".codex/AGENTS.md")), ("Claude\n", "Codex\n"))
 
 
 class Package(unittest.TestCase):
