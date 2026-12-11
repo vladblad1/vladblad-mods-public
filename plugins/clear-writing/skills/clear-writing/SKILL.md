@@ -3,7 +3,7 @@ name: clear-writing
 description: Clear Writing / Ясная речь. Draft or review messages, instructions, table captions, handoffs and decision requests. Письма, инструкции, подписи к таблицам, передача дел, обоснование выбора, независимая вычитка. Skip formula explanations, research, coding and calculation alone.
 ---
 
-# Clear Writing 0.1.8
+# Clear Writing 0.1.9
 
 Reassess each request. Stop for unrelated tasks. No reads, calls or carryover just because a previous turn used this skill.
 

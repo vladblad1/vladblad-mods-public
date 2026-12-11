@@ -1,4 +1,4 @@
-# Clear Writing 0.1.8
+# Clear Writing 0.1.9
 
 ## Decision requests
 

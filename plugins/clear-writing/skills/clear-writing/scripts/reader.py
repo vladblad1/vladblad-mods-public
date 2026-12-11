@@ -7,7 +7,7 @@ import sys
 import tempfile
 import threading
 
-VERSION = "0.1.8"
+VERSION = "0.1.9"
 PROFILE = "clear-writing-limited"
 LIMIT = 64000
 TASK = """Independently read the supplied material as its intended recipient.

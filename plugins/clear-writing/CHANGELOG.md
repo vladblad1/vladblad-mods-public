@@ -1,5 +1,10 @@
 # Clear Writing changes
 
+## 0.1.9 · Installation and updates / Установка и обновления
+
+- Install from the Claude Code chat in one step. The version check now flags a local preview that may miss GitHub updates.
+- Установите плагин одной командой в чате Claude Code. При проверке версии плагин предупредит, если загружена местная копия, которая может остаться без обновлений с GitHub.
+
 ## 0.1.8 · First public version / Первый открытый выпуск
 
 - Ask for the location of missing handoff records. Keep each item’s language when requested.

@@ -4,7 +4,7 @@
 
 Write messages, explain tables, hand work to a colleague and justify decisions in English or Russian. Use Claude Code or Codex on its own. No separate API key, background service or company glossary is required.
 
-**Version 0.1.8** · [Install](README.md#install) · [Try it](README.md#try-it)
+**Version 0.1.9** · [Install](README.md#install) · [Try it](README.md#try-it)
 
 ## A handoff in practice
 
@@ -20,17 +20,27 @@ For a purchase request, the plugin compares the full cost and delivery dates, sh
 
 ## Install
 
-Copy the request for your app into its chat. If prompted, check the plugin name and source before confirming.
+Choose your app and paste the command or request into its chat. If prompted, check the plugin name and source before confirming.
 
 **Claude Code**
 
-> Install only Clear Writing (clear-writing) from https://github.com/vladblad1/vladblad-mods-public using Claude Code’s plugin manager. Connect the Git marketplace without pinning a version. Show me where to enable Auto-update for the marketplace. Check the loaded version in a fresh chat. If installation is unavailable, tell me why.
+```text
+/plugin install clear-writing --marketplace vladblad1/vladblad-mods-public
+```
+
+Open `/plugin` → **Marketplaces** → **vladblad-mods-public** and enable **Auto-update** once for this marketplace. If your version of Claude Code does not recognize the install command, use this request instead.
+
+> Install only Clear Writing (clear-writing) from https://github.com/vladblad1/vladblad-mods-public using Claude Code’s plugin manager. Connect the Git marketplace without pinning a version. Show me where to enable Auto-update for the marketplace. Show the installed plugin name, version and enabled state. If installation is unavailable, tell me why.
 
 **Codex**
 
-> Install only Clear Writing (clear-writing) from https://github.com/vladblad1/vladblad-mods-public using Plugins in Codex. Connect the Git marketplace without pinning a version. Check the loaded version in a fresh chat. If installation is unavailable, tell me why.
+> Install only Clear Writing (clear-writing) from https://github.com/vladblad1/vladblad-mods-public using Plugins in Codex. Connect the Git marketplace without pinning a version. Show the installed plugin name, version and enabled state. If installation is unavailable, tell me why.
 
-In a new chat, try “Clear Writing, simplify ‘Please proceed with the collection of samples before lunch.’” Expect “Please collect the samples before lunch.”
+### Check the installation in either app
+
+Find **Clear Writing** in your installed plugins and make sure it is enabled. Open a new chat and ask “Clear Writing, what version is loaded? Verify all bundled files.” Compare the result with the version at the top of this page. See [updates](README.md#updates-and-removal) if files are missing or versions differ.
+
+Now try “Clear Writing, simplify ‘Please proceed with the collection of samples before lunch.’” Expect “Please collect the samples before lunch.”
 
 ## Try it
 
@@ -45,13 +55,15 @@ Attach a file or select a source in the request. Switch with “Use only the att
 
 Simple edits use the main model. Handoffs, decisions, high-impact instructions and explicit review requests call for one independent response. That uses your current plan. Subscription costs have yet to be measured reliably.
 
-Claude Code uses a dedicated reader configured without file, shell or network tools. In Codex the plugin can start a short, restricted session through the installed app. This option is available on macOS with the app in /Applications. It accepts up to 64,000 bytes per request, including formatting. Larger requests get a warning and are never silently truncated. This path needs Python 3.9+ and an active ChatGPT sign-in with access to GPT-6.2 Sol. The app may ask for permission. No permanent service is installed. In a read-only session, with limited network access, or if the helper is unavailable before launch, the app can use its built-in reader where permitted. A failed check is never retried automatically.
+Claude Code uses a dedicated reader configured without file, shell or network tools. In Codex the plugin can start a short, restricted session through the installed app. This option is available on macOS with the app in /Applications. It accepts up to 64,000 bytes per request, including formatting. Larger requests get a warning and are never silently truncated. Only this reader option requires Python 3.9+ and an active ChatGPT sign-in with access to GPT-6.2 Sol. Regular editing works without Python. The app may ask for permission. No permanent service is installed. In a read-only session, with limited network access, or if the helper is unavailable before launch, the app can use its built-in reader where permitted. A failed check is never retried automatically.
 
 Use only fictional or public material for independent review. Global instructions may still reach the reader. The plugin must not pass a private original. If it can check the logic on a fictional example, it must tell you the original was not independently checked. If the reader is unavailable, expect a draft with a warning.
 
 ## Updates and removal
 
 In Claude Code, turn on **Auto-update** once for **vladblad-mods-public**. This setting applies to the entire marketplace. Codex checks a connected Git marketplace at startup.
+
+If you tried a local copy, first install the GitHub version. Then disable the old copy in the plugin list. Keep only **clear-writing@vladblad-mods-public** enabled for this plugin.
 
 Ask in a fresh chat, “Clear Writing, what version is loaded? Verify all bundled files.” Compare it with the intended release. Look for matching versions for the skill, reader and Codex helper, 8 of 8 references and 2 of 2 manifests. If stale, ask the app to update the installed plugin through its manager and repeat in a fresh chat. If no update is offered, reinstall only this plugin from the same marketplace.
 
