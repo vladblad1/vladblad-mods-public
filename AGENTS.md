@@ -1,15 +1,55 @@
 <!-- autopilot:start -->
 # vladblad-mods-public
 
-Открытый каталог модов (плагинов) для Claude Code и Codex: Token Economy, Clear Writing, Claude ↔ Codex Mirror.
+Открытый каталог модов для Claude Code и Codex: Token Economy, Clear Writing, Claude ↔ Codex Mirror (`plugins/codex-mirror`). Python 3.11+, только стандартная библиотека.
 
 ## Команды
 
-| Команда | Что делает |
-|---------|------------|
-| `python3 tools/test-token-economy.py` | Испытания мода Token Economy |
-| `python3 tools/test-codex-mirror.py` | Испытания мода Claude ↔ Codex Mirror (Мак; на Windows — в GitHub Actions) |
-| `python3 tools/check-codex-mirror.py <папка установки>` | Сверка установленного мода с исходниками |
+Установки и сборки нет. Мод ставится из каталога (`.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`).
+
+```
+python3 tools/test-codex-mirror.py          # все испытания зеркала (на Windows — в GitHub Actions)
+python3 tools/test-token-economy.py         # соседний мод не сломан
+python3 tools/check-codex-mirror.py <папка установленного мода>   # сверка с исходниками, PASS/FAIL
+claude plugin marketplace add <клон> && claude plugin install codex-mirror@vladblad-mods-public
+codex plugin marketplace add <клон> && codex plugin add codex-mirror@vladblad-mods-public
+echo '{"cwd":"<проект>"}' | python3 plugins/codex-mirror/scripts/codex-mirror.py session-start --host claude
+python3 plugins/codex-mirror/scripts/codex-mirror.py status   # также: sync [--project PATH], uninstall
+```
+
+Одно испытание (имя файла с дефисом, `-m` не работает; вместо `Projects` — класс из `tools/test-codex-mirror.py`, можно `Projects.test_имя`):
+
+```
+python3 -c "import importlib.util,sys,unittest;s=importlib.util.spec_from_file_location('t','tools/test-codex-mirror.py');m=importlib.util.module_from_spec(s);sys.modules['t']=m;s.loader.exec_module(m);unittest.main(module=m,argv=['x','Projects'])"
+```
+
+Запуск мода и его установка — только с пробными `HOME`, `USERPROFILE`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CODEX_MIRROR_STATE`, `CODEX_MIRROR_CONFIG` во временной папке: иначе он правит настоящие настройки.
+
+## Где что лежит
+
+- `plugins/codex-mirror/scripts/codex-mirror.py` — вход (session-start, sync, status, uninstall); `scripts/codex_mirror/` — модули; `scripts/codex-hook-adapter.py` — переходник проверок Claude для Codex.
+- Архитектура зеркала (поток данных, модули, запускатель, `adapter_policy`, файл настроек): `docs/architecture.md`.
+- Решения «почему так»: `docs/adr/`; словарь: `CONTEXT.md`.
+- `plugins/codex-mirror/hooks/hooks.json` (Claude) и `codex/hooks.json` (Codex) — проверки начала сессии; для людей — `README.md`, `README.ru.md`, `CHANGELOG.md` рядом.
+- `tools/` — испытания и сверки модов; `.github/workflows/codex-mirror.yml` — испытания на windows-latest и macos-latest.
+
+## Подводные камни
+
+- Репозиторий открытый: в коде и документах мода нет личных путей, почты, имён владельца и слов личной системы; ищет испытание `test_no_personal_traces` — прогонять до коммита (глобальный git у владельца может сам отправлять сохранения).
+- Запись файлов — только `platform.write_atomic`; ветвление по `os.name`/`sys.platform` — только в `platform.py` и переходнике; пути — `pathlib`.
+- Каждый исполняемый файл в начале переводит вывод в UTF-8 (`reconfigure` в `try`), иначе русский текст роняет программу на Windows.
+- `python3` на Windows может быть заглушкой Магазина: в хуках запасные `py -3` и `python`.
+- Проверки Claude в Codex на Windows идут через bash из Git for Windows; зависшая проверка гасится заданием Windows (Job Object), `taskkill /T` дерево MSYS не находит.
+- Первый прогон слоя только показывает план (пробный прогон): «ничего не записано» не значит поломку.
+- `GuardedMirror` не пишет путь этой машины в файлы, которые отслеживает git; `__pycache__` в папке мода запрещён (`sys.dont_write_bytecode`).
+- `plugins/token-economy`, `plugins/clear-writing` при работе над зеркалом не трогать.
+
+## Окружение
+
+- `CODEX_MIRROR_STATE`, `CODEX_MIRROR_CONFIG` — папки состояния и настроек вместо стандартных.
+- `CODEX_MIRROR_BASH` — путь к bash для проверок Claude в Codex (только он, без поиска).
+- `CODEX_MIRROR_FORCE_COPY=1` — копия навыков вместо ссылки (испытания).
+- `HOME`, `USERPROFILE`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` — переопределяют домашние папки программ.
 
 ## Как здесь работает Autopilot
 
