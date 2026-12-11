@@ -885,6 +885,349 @@ class ProjectRules(MirrorHome):
         self.assertEqual((self.text(".claude/CLAUDE.md"), self.text(".codex/AGENTS.md")), ("Claude\n", "Codex\n"))
 
 
+ENTRY = SCRIPTS / "codex-mirror.py"
+GIT_ID = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+
+
+def projects_module():
+    from codex_mirror import projects
+    return projects
+
+
+class ProjectHome(MirrorHome):
+    """Пробная домашняя папка с git-проектами; зеркало зовётся так же, как его зовёт проверка начала сессии."""
+
+    def setUp(self):
+        super().setUp()
+        self.config = self.home / "config"
+        (self.home / "no-hooks").mkdir()
+
+    def git(self, folder, *args):
+        return subprocess.run(["git", "-C", str(folder), *GIT_ID, "-c", f"core.hooksPath={self.home / 'no-hooks'}",
+                               *args], capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+
+    def make_repo(self, rel, files, commit=True):
+        root = self.home / rel
+        root.mkdir(parents=True, exist_ok=True)
+        self.git(root, "init", "-q")
+        for name, text in files.items():
+            self.put(f"{rel}/{name}", text)
+        if commit:
+            self.git(root, "add", "-A")
+            self.git(root, "commit", "-q", "-m", "начало")
+        return root
+
+    def make_global(self):
+        self.put(".claude/CLAUDE.md", "общие правила\n")
+        self.codex.mkdir(exist_ok=True)
+
+    def exclude_lines(self, root):
+        path = Path(self.git(root, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"))
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+    def entry(self, *args, stdin=""):
+        env = self.child_env(CODEX_MIRROR_STATE=str(self.state), CODEX_MIRROR_CONFIG=str(self.config))
+        return subprocess.run([sys.executable, str(ENTRY), *args], input=stdin, capture_output=True, text=True,
+                              encoding="utf-8", env=env, timeout=60)
+
+    def hook(self, cwd, host="claude"):
+        """Проверка начала сессии: вход как у программы; ответ — None (молчание) или JSON."""
+        payload = {"session_id": "t", "hook_event_name": "SessionStart", "source": "startup", "cwd": str(cwd)}
+        result = self.entry("session-start", "--host", host, stdin=json.dumps(payload))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout) if result.stdout.strip() else None
+
+    def message(self, answer):
+        self.assertIsNotNone(answer)
+        self.assertEqual(answer["systemMessage"], answer["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(answer["hookSpecificOutput"]["hookEventName"], "SessionStart")
+        return answer["systemMessage"]
+
+    def saved_state(self):
+        return json.loads((self.state / "state.json").read_text(encoding="utf-8"))
+
+    def files_outside_state(self):
+        return {k: v for k, v in self.snapshot(self.home).items() if not k.startswith(("state/", "config/"))}
+
+
+class Projects(ProjectHome):
+    """Истории 29, 32: какой проект у сессии, его ключ и `.git/info/exclude`."""
+
+    def setUp(self):
+        super().setUp()
+        self.projects = projects_module()
+
+    def test_worktree_and_main_folder_share_one_key(self):
+        main = self.make_repo("work/app", {"CLAUDE.md": "правила\n"})
+        copy = self.home / "work/app-copy"
+        self.git(main, "worktree", "add", "-q", str(copy))
+        first, second = self.projects.resolve(main), self.projects.resolve(copy / ".")
+        self.assertEqual(first.root, main)
+        self.assertEqual(second.root, copy)
+        self.assertEqual(first.key, second.key)
+        self.assertEqual(first.key, str(main))
+
+    def test_subfolder_gives_repo_root(self):
+        main = self.make_repo("work/app", {"src/a.txt": "a\n"})
+        self.assertEqual(self.projects.resolve(main / "src").root, main)
+
+    def test_plain_folder_is_its_own_project(self):
+        folder = self.home / "notes"
+        folder.mkdir()
+        got = self.projects.resolve(folder)
+        self.assertEqual((got.root, got.key), (folder, str(folder)))
+
+    def test_home_and_disk_root_give_no_project(self):
+        self.assertIsNone(self.projects.resolve(self.home))
+        self.assertIsNone(self.projects.resolve(Path(self.home.anchor)))
+        self.git(self.home, "init", "-q")  # домашняя папка под git (файлы настроек): её подпапка — не проект
+        (self.home / "docs").mkdir()
+        self.assertIsNone(self.projects.resolve(self.home / "docs"))
+
+    def test_exclude_adds_untracked_once_skips_tracked_and_ignored(self):
+        main = self.make_repo("work/app", {"tracked.md": "t\n", ".gitignore": "/ignored.md\n"})
+        copy = self.home / "work/app-copy"
+        self.git(main, "worktree", "add", "-q", str(copy))
+        for name in ("new.md", "ignored.md"):
+            self.put(f"work/app-copy/{name}", "x\n")
+        project = self.projects.resolve(copy)
+        self.assertTrue(self.projects.is_tracked(project, Path("tracked.md")))
+        self.assertFalse(self.projects.is_tracked(project, Path("new.md")))
+        rels = [Path("new.md"), Path("tracked.md"), Path("ignored.md")]
+        self.projects.exclude(project, rels)
+        self.projects.exclude(project, rels)
+        lines = self.exclude_lines(copy)
+        self.assertEqual(lines.count("/new.md"), 1)
+        self.assertNotIn("/tracked.md", lines)
+        self.assertNotIn("/ignored.md", lines)
+        self.assertEqual(self.exclude_lines(main), lines)  # у рабочей копии и основной папки один файл
+
+    def test_plain_folder_exclude_does_nothing(self):
+        folder = self.home / "notes"
+        folder.mkdir()
+        project = self.projects.resolve(folder)
+        self.projects.exclude(project, [Path("a.md")])
+        self.assertFalse(self.projects.is_tracked(project, Path("a.md")))
+        self.assertEqual(list(folder.iterdir()), [])
+
+
+class SessionStart(ProjectHome):
+    """Истории 29, 30, 32–35, 42, 43, 47: прогон из проверки начала сессии."""
+
+    def make_project(self, skills=("s",), commit_skills=False):
+        main = self.make_repo("work/app", {"CLAUDE.md": "правила проекта\n"})
+        for name in skills:
+            self.put(f"work/app/.claude/skills/{name}/SKILL.md", f"---\nname: {name}\ndescription: d\n---\nтекст\n")
+        if commit_skills:
+            self.git(main, "add", "-A")
+            self.git(main, "commit", "-q", "-m", "навыки")
+        return main
+
+    def test_first_run_only_plans_then_writes_then_silence(self):
+        self.make_global()
+        app = self.make_project()
+        before = self.files_outside_state()
+        text = self.message(self.hook(app))
+        self.assertIn("создам", text)
+        self.assertEqual(self.files_outside_state(), before)
+        self.assertEqual(sorted(self.saved_state()["planned"]), sorted(["global", str(app)]))
+        self.assertEqual(self.saved_state()["files"], {})
+        self.hook(app, host="codex")
+        self.assertEqual(self.text(".codex/AGENTS.md"), "общие правила\n")
+        self.assertTrue((app / ".agents/skills/s/SKILL.md").is_file())
+        self.assertIn("CLAUDE.md", tomllib.loads(self.text(".codex/config.toml"))["project_doc_fallback_filenames"])
+        self.assertIsNone(self.hook(app))
+
+    def test_plan_is_cut_to_ten_lines_with_rest_count(self):
+        app = self.make_project(skills=[f"s{n:02}" for n in range(14)])
+        text = self.message(self.hook(app))
+        self.assertLessEqual(len([line for line in text.splitlines() if line.startswith("создам")]), 10)
+        self.assertRegex(text, r"(?m)^ещё \d+$")
+
+    def test_worktree_shares_plan_mark_with_main_folder(self):
+        app = self.make_project(commit_skills=True)
+        self.message(self.hook(app))
+        copy = self.home / "work/app-copy"
+        self.git(app, "worktree", "add", "-q", str(copy))
+        self.hook(copy)
+        self.assertTrue((copy / ".agents/skills/s/SKILL.md").is_file())
+        self.assertFalse((app / ".agents").exists())
+
+    def test_home_folder_mirrors_only_global_layer(self):
+        self.make_global()
+        self.message(self.hook(self.home))
+        self.assertEqual(self.saved_state()["planned"], ["global"])
+
+    def test_created_files_go_to_exclude_once(self):
+        app = self.make_project()
+        self.hook(app)
+        self.hook(app)
+        self.put("work/app/.claude/skills/t/SKILL.md", "---\nname: t\ndescription: d\n---\nтекст\n")
+        self.hook(app)
+        self.hook(app)
+        lines = self.exclude_lines(app)
+        self.assertEqual(lines.count("/.agents/skills/s"), 1)
+        self.assertEqual(lines.count("/.agents/skills/t"), 1)
+
+    def test_tracked_file_with_machine_path_is_not_written(self):
+        tool = (self.home / "bin/tool").as_posix()
+        app = self.make_repo("work/app", {".claude/settings.json": "{}\n", ".codex/config.toml": 'model = "x"\n',
+                                          ".mcp.json": json.dumps({"mcpServers": {"tool": {"command": tool}}})})
+        self.hook(app)
+        text = self.message(self.hook(app))
+        self.assertIn(".codex/config.toml", text.replace("\\", "/"))
+        self.assertEqual(self.text("work/app/.codex/config.toml"), 'model = "x"\n')
+        again = self.hook(app)
+        self.assertNotIn("config.toml", again["systemMessage"] if again else "")
+
+    def test_old_python_line_comes_before_tomllib(self):
+        code = textwrap.dedent(f"""
+            import io, runpy, sys
+            sys.version_info = (3, 9, 1, "final", 0)
+            sys.argv = [{str(ENTRY)!r}, "session-start", "--host", "claude"]
+            sys.stdin = io.StringIO("{{}}")
+            try:
+                runpy.run_path({str(ENTRY)!r}, run_name="__main__")
+                code = None
+            except SystemExit as stop:
+                code = stop.code
+            sys.stderr.write(f"code={{code}} tomllib={{'tomllib' in sys.modules}}\\n")
+        """)
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8",
+                                env=self.child_env(CODEX_MIRROR_STATE=str(self.state)), timeout=60)
+        self.assertIn("code=0 tomllib=False", result.stderr)
+        self.assertEqual(self.message(json.loads(result.stdout)), "нужен Python 3.11+, сейчас 3.9.1")
+
+    def test_always_projects_run_and_missing_folder_goes_to_log(self):
+        other = self.make_project()
+        missing = self.home / "gone"
+        self.config.mkdir()
+        (self.config / "settings.json").write_text(json.dumps({"always_projects": [str(other), str(missing)]}),
+                                                   encoding="utf-8")
+        text = self.message(self.hook(self.home))
+        self.assertNotIn("gone", text)
+        self.assertEqual(self.saved_state()["planned"], [str(other)])
+        self.assertIn(str(missing), (self.state / "mirror.log").read_text(encoding="utf-8"))
+
+    def test_uninstall_removes_launcher_and_mirror_entries_keeps_files(self):
+        for name in ("launcher.py", "plugin-root.txt", "backups/AGENTS.md.1"):
+            path = self.state / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x\n", encoding="utf-8")
+        ours = {"type": "command", "command": 'python3 "/x/codex-hook-adapter.py" --claude-command abc --event Stop'}
+        foreign = {"type": "command", "command": "echo own"}
+        self.put(".codex/hooks.json", self.core.dump_json({"hooks": {
+            "Stop": [{"hooks": [ours]}, {"hooks": [foreign]}], "PreToolUse": [{"matcher": "x", "hooks": [ours]}]}}))
+        config = self.put(".codex/config.toml", 'project_doc_fallback_filenames = ["CLAUDE.md"]  # codex-mirror\n')
+        rules = self.put(".codex/AGENTS.md", "перенесённые правила\n")
+        result = self.entry("uninstall")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.state / "launcher.py").exists())
+        self.assertFalse((self.state / "plugin-root.txt").exists())
+        self.assertTrue((self.state / "backups/AGENTS.md.1").exists())
+        self.assertEqual(json.loads(self.text(".codex/hooks.json")), {"hooks": {"Stop": [{"hooks": [foreign]}]}})
+        self.assertIn("# codex-mirror", config.read_text(encoding="utf-8"))
+        self.assertEqual(rules.read_text(encoding="utf-8"), "перенесённые правила\n")
+        self.assertIn(str(self.state / "backups"), result.stdout)
+
+    def test_status_shows_state_folder_and_log(self):
+        self.make_global()
+        self.hook(self.home)
+        self.hook(self.home)
+        result = self.entry("status")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(str(self.state), result.stdout)
+        self.assertIn("создал", result.stdout)
+
+    def test_sync_command_runs_given_project_quietly(self):
+        app = self.make_project()
+        self.entry("sync", "--project", str(app))
+        result = self.entry("sync", "--project", str(app), "--quiet")
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        self.assertTrue((app / ".agents/skills/s/SKILL.md").is_file())
+
+
+def git_bash():
+    """Оболочка, которой Claude Code зовёт проверки: bash на Маке, Git Bash на Windows."""
+    if not ON_WINDOWS:
+        return shutil.which("bash")
+    git = shutil.which("git")
+    for parent in (Path(git).resolve().parents if git else []):
+        if (parent / "bin/bash.exe").is_file():
+            return str(parent / "bin/bash.exe")
+    return None
+
+
+class HookCommands(ProjectHome):
+    """История 41: проверки начала сессии в обеих программах; на Windows `python3` бывает заглушкой Магазина."""
+
+    def hook_entry(self, path):
+        groups = json.loads((PLUGIN / path).read_text(encoding="utf-8"))["hooks"]["SessionStart"]
+        self.assertEqual(len(groups), 1)
+        self.assertNotIn("matcher", groups[0])
+        (hook,) = groups[0]["hooks"]
+        self.assertEqual((hook["type"], hook["timeout"]), ("command", 15))
+        self.assertNotIn("async", hook)
+        return hook
+
+    def test_both_programs_call_session_start(self):
+        claude = self.hook_entry("hooks/hooks.json")["command"]
+        self.assertTrue(claude.startswith('python3 "${CLAUDE_PLUGIN_ROOT}/scripts/codex-mirror.py" '
+                                          'session-start --host claude'), claude)
+        self.assertIn('py -3 "${CLAUDE_PLUGIN_ROOT}/scripts/codex-mirror.py"', claude)
+        codex = self.hook_entry("codex/hooks.json")
+        self.assertEqual(codex["command"], 'python3 "${PLUGIN_ROOT}/scripts/codex-mirror.py" session-start --host codex')
+        self.assertEqual(codex["commandWindows"],
+                         'py -3 "${PLUGIN_ROOT}/scripts/codex-mirror.py" session-start --host codex')
+
+    def make_bin(self, python3_works):
+        folder = self.home / "bin"
+        folder.mkdir()
+        python = Path(sys.executable).as_posix()
+        stub = 'echo "Python was not found; run without arguments to install from the Microsoft Store" >&2\nexit 9009'
+        scripts = {"python3": f'exec "{python}" "$@"' if python3_works else stub,
+                   "py": f'[ "$1" = "-3" ] && shift\necho py >> "{(self.home / "called").as_posix()}"\n'
+                         f'exec "{python}" "$@"'}
+        for name, body in scripts.items():
+            path = folder / name
+            path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8", newline="\n")
+            path.chmod(0o755)
+        return folder
+
+    def run_claude_command(self, folder):
+        bash = git_bash()
+        if bash is None:
+            self.skipTest("нет bash: Claude Code зовёт проверки через bash")
+        self.make_global()
+        command = self.hook_entry("hooks/hooks.json")["command"]
+        env = self.child_env(CODEX_MIRROR_STATE=str(self.state), CODEX_MIRROR_CONFIG=str(self.config),
+                             CLAUDE_PLUGIN_ROOT=str(PLUGIN), PATH=str(folder))
+        return subprocess.run([bash, "-c", command], input=json.dumps({"cwd": str(self.home)}), capture_output=True,
+                              text=True, encoding="utf-8", env=env, timeout=60)
+
+    def test_claude_command_falls_back_to_py_when_python3_is_store_stub(self):
+        result = self.run_claude_command(self.make_bin(python3_works=False))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("создам", self.message(json.loads(result.stdout)))
+        self.assertTrue((self.home / "called").exists())
+
+    def test_claude_command_uses_python3_when_it_works(self):
+        result = self.run_claude_command(self.make_bin(python3_works=True))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("создам", self.message(json.loads(result.stdout)))
+        self.assertFalse((self.home / "called").exists())
+
+    @unittest.skipUnless(ON_WINDOWS, ONLY_WINDOWS)
+    def test_codex_windows_command_runs(self):
+        self.make_global()
+        command = self.hook_entry("codex/hooks.json")["commandWindows"].replace("${PLUGIN_ROOT}", str(PLUGIN))
+        env = self.child_env(CODEX_MIRROR_STATE=str(self.state), CODEX_MIRROR_CONFIG=str(self.config))
+        result = subprocess.run(command, shell=True, input=json.dumps({"cwd": str(self.home)}), capture_output=True,
+                                text=True, encoding="utf-8", env=env, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("создам", self.message(json.loads(result.stdout)))
+
+
 class Package(unittest.TestCase):
     def setUp(self):
         self.assertTrue((PLUGIN / "scripts/codex_mirror/platform.py").is_file(), "нет исходников мода")
