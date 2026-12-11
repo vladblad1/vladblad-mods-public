@@ -1295,15 +1295,13 @@ class StageB(ProjectHome):
             data.update(tool_name="exec_command", tool_input={"cmd": "ls"})
         return data
 
-    @staticmethod
-    def program(command):
-        """Слова записи для запуска: программа из записи; нет её на этой машине — шов: тот же Python."""
+    def program(self, command):
+        """Слова записи для запуска: программа из записи для этой системы. Подмены нет — запись проверяется как есть."""
         words = shlex.split(command)
         found = shutil.which(words[0])
-        if found:
-            return [found, *words[1:]]
-        rest = words[2:] if words[:2] == ["py", "-3"] else words[1:]
-        return [sys.executable, *rest]
+        if not found:
+            self.skipTest(f"нет программы «{words[0]}» из записи hooks.json для этой системы")
+        return [found, *words[1:]]
 
     def codex_env(self, **env):
         return self.child_env(CODEX_MIRROR_STATE=str(self.state), CODEX_MIRROR_CONFIG=str(self.config), **env)

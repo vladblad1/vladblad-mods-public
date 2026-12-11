@@ -6,7 +6,8 @@ Codex зовёт запускатель из папки состояния, за
 на входе JSON события Codex. Переходник переводит вход Codex (apply_patch, exec_command,
 транскрипт) в вид Claude, фильтрует по матчеру Claude, запускает проверку через bash
 (Мак — /bin/bash, Windows — bash.exe из Git for Windows) и переводит ответ обратно.
-Срок проверки соблюдается: по таймауту дерево процессов убивается (`killpg` / `taskkill /T`).
+Срок проверки соблюдается: по таймауту дерево процессов убивается (Мак — `killpg`; Windows — задание
+Windows (Job Object), куда bash попадает до первой команды; без задания — `taskkill /T`).
 Сбой переходника не роняет сессию Codex: строка в systemMessage и выход 0.
 
 Политика — необязательный файл `adapter_policy` из настроек мода. Из него берутся функции
@@ -26,6 +27,7 @@ from __future__ import annotations
 import argparse
 import base64
 from contextlib import contextmanager
+import ctypes
 import importlib.util
 import json
 import os
@@ -154,8 +156,112 @@ def no_bash_once():
     return {"systemMessage": NO_BASH_TEXT}
 
 
-def kill_tree(process):
-    """Убить проверку вместе с детьми: группа процессов на Маке, дерево на Windows."""
+class JobBasicLimits(ctypes.Structure):
+    """JOBOBJECT_BASIC_LIMIT_INFORMATION."""
+    _fields_ = [("user_time", ctypes.c_int64), ("job_time", ctypes.c_int64), ("flags", ctypes.c_uint32),
+                ("min_set", ctypes.c_size_t), ("max_set", ctypes.c_size_t), ("processes", ctypes.c_uint32),
+                ("affinity", ctypes.c_size_t), ("priority", ctypes.c_uint32), ("scheduling", ctypes.c_uint32)]
+
+
+class JobLimits(ctypes.Structure):
+    """JOBOBJECT_EXTENDED_LIMIT_INFORMATION."""
+    _fields_ = [("basic", JobBasicLimits), ("io", ctypes.c_uint64 * 6), ("process_memory", ctypes.c_size_t),
+                ("job_memory", ctypes.c_size_t), ("peak_process", ctypes.c_size_t), ("peak_job", ctypes.c_size_t)]
+
+
+class WindowsJob:
+    """Задание Windows (Job Object) с KILL_ON_JOB_CLOSE: в нём bash и все его потомки, в том числе фоновые.
+
+    `taskkill /T` их не находит: Git\\bin\\bash.exe — обёртка, дерево процессов MSYS для Windows рвётся.
+    Ручка задания есть только у переходника: Codex убил запускатель — Windows закрывает ручку и гасит задание.
+    """
+
+    KILL_ON_CLOSE = 0x2000
+    EXTENDED_LIMITS = 9
+    ACCESS = 0x0001 | 0x0100 | 0x0800 | 0x1000  # завершить, квота (задание), пауза, запрос сведений
+    SUSPENDED = 0x00000004
+
+    def __init__(self):
+        from ctypes import wintypes
+        self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.ntdll = ctypes.WinDLL("ntdll")
+        handle, boolean, dword = wintypes.HANDLE, wintypes.BOOL, wintypes.DWORD
+        for name, result, args in (("CreateJobObjectW", handle, [ctypes.c_void_p, ctypes.c_void_p]),
+                                   ("SetInformationJobObject", boolean, [handle, ctypes.c_int, ctypes.c_void_p, dword]),
+                                   ("AssignProcessToJobObject", boolean, [handle, handle]),
+                                   ("TerminateJobObject", boolean, [handle, ctypes.c_uint]),
+                                   ("OpenProcess", handle, [dword, boolean, dword]),
+                                   ("CloseHandle", boolean, [handle])):
+            function = getattr(self.kernel, name)
+            function.restype, function.argtypes = result, args
+        self.ntdll.NtResumeProcess.restype, self.ntdll.NtResumeProcess.argtypes = ctypes.c_long, [handle]
+        self.handle = self.kernel.CreateJobObjectW(None, None)
+        if not self.handle:
+            raise OSError("задание Windows не создано")
+        if not self.set_flags(self.KILL_ON_CLOSE):
+            self.kernel.CloseHandle(self.handle)
+            raise OSError("задание Windows не настроено")
+
+    def set_flags(self, flags):
+        info = JobLimits()
+        info.basic.flags = flags
+        return bool(self.kernel.SetInformationJobObject(self.handle, self.EXTENDED_LIMITS, ctypes.byref(info),
+                                                        ctypes.sizeof(info)))
+
+    def adopt(self, pid):
+        """Процесс запущен на паузе: в задание, потом пуск. Не вышло пуститься — OSError."""
+        process = self.kernel.OpenProcess(self.ACCESS, False, pid)
+        if not process:
+            raise OSError("нет доступа к процессу проверки")
+        try:
+            joined = bool(self.kernel.AssignProcessToJobObject(self.handle, process))
+            if self.ntdll.NtResumeProcess(process) != 0:
+                raise OSError("проверка не запустилась после паузы")
+        finally:
+            self.kernel.CloseHandle(process)
+        return joined
+
+    def kill(self):
+        self.kernel.TerminateJobObject(self.handle, 1)
+
+    def release(self):
+        """Проверка кончилась сама: её фоновые дети живут, как на Маке; ручку закрыть."""
+        self.set_flags(0)
+        self.kernel.CloseHandle(self.handle)
+
+
+def start_check(bash, command, env, cwd):
+    """bash для проверки: Мак — своя группа процессов; Windows — задание Windows, без него — `taskkill /T`."""
+    if not WINDOWS:
+        return subprocess.Popen([bash, "-c", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env,
+                                cwd=cwd, start_new_session=True), None
+    try:
+        job = WindowsJob()
+    except (OSError, AttributeError, ValueError):
+        job = None
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP | (WindowsJob.SUSPENDED if job else 0)
+    process = subprocess.Popen([bash, "-c", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env,
+                               cwd=cwd, creationflags=flags)
+    if job is None:
+        return process, None
+    try:
+        joined = job.adopt(process.pid)
+    except BaseException:
+        process.kill()
+        job.release()
+        raise
+    if not joined:
+        job.release()
+        return process, None
+    return process, job
+
+
+def kill_tree(process, job=None):
+    """Убить проверку вместе с детьми: группа процессов на Маке, задание или дерево на Windows."""
+    if job is not None:
+        job.kill()
     if process.poll() is not None:
         return
     try:
@@ -375,17 +481,17 @@ def decision(event, reason, failure=False):
 def execute(bash, command, payload, env, timeout, cwd):
     """Проверка Claude: `bash -c <команда>` без склейки строк, на входе JSON. Возвращает (код, вывод, ошибки)."""
     global ACTIVE_PROCESS
-    options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
-    process = subprocess.Popen([bash, "-c", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env,
-                               cwd=cwd, **options)
+    process, job = start_check(bash, command, env, cwd)
     ACTIVE_PROCESS = process
-    watch = start_watch(process.pid)
+    # Задание Windows гасит проверку само, когда умирает переходник; без него нужен сторож.
+    watch = start_watch(process.pid) if job is None else None
+    timed_out = False
     try:
         out, err = process.communicate(json.dumps(payload, ensure_ascii=False), timeout=timeout)
         return process.returncode, out, err
     except subprocess.TimeoutExpired:
-        kill_tree(process)
+        timed_out = True
+        kill_tree(process, job)
         try:
             out, err = process.communicate(timeout=KILL_WAIT)
         except (subprocess.TimeoutExpired, ValueError, OSError):
@@ -394,6 +500,10 @@ def execute(bash, command, payload, env, timeout, cwd):
     finally:
         stop_child()
         stop_watch(watch)
+        if job is not None:
+            if not timed_out and process.poll() is None:
+                job.kill()
+            job.release()
         ACTIVE_PROCESS = None
 
 
