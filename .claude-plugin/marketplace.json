@@ -11,6 +11,11 @@
       "name": "token-economy",
       "source": "./plugins/token-economy",
       "description": "Reduce repeated reads, oversized screenshots and endless shell loops. Keep context and reply language across compaction."
+    },
+    {
+      "name": "clear-writing",
+      "source": "./plugins/clear-writing",
+      "description": "Draft and review English and Russian text. Ясная речь."
     }
   ]
 }
