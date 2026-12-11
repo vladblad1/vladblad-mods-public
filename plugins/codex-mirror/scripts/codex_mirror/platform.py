@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Всё, что зависит от системы: пути, замок, атомарная запись, резервные копии, ссылки и связки папок."""
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 import hashlib
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -23,6 +24,7 @@ LOG_LIMIT = 512 * 1024
 REPLACE_RETRIES = 5
 REPLACE_PAUSE = 0.2
 SAFE_LIMIT = 120
+STAMP = "%Y%m%d-%H%M%S-%f"
 _REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT: так Windows помечает связку папок
 
 
@@ -127,6 +129,20 @@ def lock(path: Path, wait: float = 10.0):
                 _unlock(stream)
 
 
+def _keep_mode(path: Path, tmp: Path) -> None:
+    """Права как у прежнего файла (0755 остаётся 0755); новый файл — обычные права с учётом umask.
+    На Windows прав в этом смысле нет: временный файл и так доступен для записи."""
+    if WINDOWS:
+        return
+    try:
+        mode = stat.S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        mask = os.umask(0)
+        os.umask(mask)
+        mode = 0o666 & ~mask
+    os.chmod(tmp, mode)
+
+
 def write_atomic(path: Path, data: bytes) -> str | None:
     """Запись через временный файл и os.replace с повтором. None — записано, строка — почему не записано."""
     tmp = None
@@ -136,6 +152,7 @@ def write_atomic(path: Path, data: bytes) -> str | None:
         tmp = Path(name)
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
+        _keep_mode(path, tmp)
         for attempt in range(REPLACE_RETRIES + 1):
             try:
                 os.replace(tmp, path)
@@ -163,17 +180,28 @@ def safe_name(path: Path) -> str:
     return name
 
 
+def _copies(backups: Path, mine: re.Pattern) -> list[Path]:
+    """Копии одного файла от старой к новой: метка в имени сортируется как время."""
+    if not backups.is_dir():
+        return []
+    return sorted(p for p in backups.iterdir() if mine.match(p.name))
+
+
 def backup(path: Path, backups: Path, keep: int = 10) -> Path | None:
     """Копия файла в папку резервных копий; для каждого файла хранится не больше `keep` копий."""
     if not path.is_file():
         return None
     base = safe_name(path)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    target = backups / f"{base}.{stamp}"
+    mine = re.compile(re.escape(base) + r"\.(\d{8}-\d{6}-\d{6})$")
+    moment = datetime.now()
+    newest = _copies(backups, mine)[-1:]
+    if newest:  # часы Windows грубые: метка не должна совпасть с прежней или оказаться раньше неё
+        last = datetime.strptime(mine.match(newest[0].name).group(1), STAMP)
+        moment = max(moment, last + timedelta(microseconds=1))
+    target = backups / f"{base}.{moment.strftime(STAMP)}"
     if write_atomic(target, path.read_bytes()) is not None:
         return None
-    mine = re.compile(re.escape(base) + r"\.\d{8}-\d{6}-\d{6}$")
-    copies = sorted(p for p in backups.iterdir() if mine.match(p.name))
+    copies = _copies(backups, mine)
     for old in copies[:-keep] if keep > 0 else copies:
         try:
             old.unlink()

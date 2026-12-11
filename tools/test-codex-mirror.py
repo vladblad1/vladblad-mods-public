@@ -209,6 +209,40 @@ class Writing(TempHome):
             self.assertRegex(name, r"^[A-Za-z0-9._-]+$")
         self.assertLessEqual(len(self.plat.safe_name(self.home / ("x" * 300))), 120)
 
+    @unittest.skipIf(ON_WINDOWS, "только на Маке и Linux: на Windows нет битов прав 0755")
+    def test_write_atomic_keeps_file_mode(self):
+        path = self.home / "run.sh"
+        path.write_bytes(b"old")
+        os.chmod(path, 0o755)
+        self.assertIsNone(self.plat.write_atomic(path, b"new"))
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o755)
+        self.assertEqual(path.read_bytes(), b"new")
+
+    def test_write_atomic_keeps_write_bit(self):
+        path = self.home / "file.txt"
+        path.write_bytes(b"old")
+        self.assertIsNone(self.plat.write_atomic(path, b"new"))
+        self.assertTrue(os.access(path, os.W_OK))
+        self.assertTrue(path.stat().st_mode & stat.S_IWRITE)
+
+    def test_backup_keeps_ten_newest_when_clock_repeats(self):
+        """Часы Windows дают одну метку времени на записи подряд: копии не должны затирать друг друга."""
+        from datetime import datetime as real
+
+        class Frozen(real):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 11, 15, 0, 0, 0)
+
+        source = self.home / "AGENTS.md"
+        backups = self.home / "backups"
+        with mock.patch.object(self.plat, "datetime", Frozen):
+            for number in range(13):
+                source.write_text(f"v{number}")
+                self.assertEqual(self.plat.backup(source, backups).read_text(), f"v{number}")
+        copies = sorted(backups.iterdir())
+        self.assertEqual([p.read_text() for p in copies], [f"v{n}" for n in range(3, 13)])
+
     def test_backup_keeps_ten_copies(self):
         source = self.home / "AGENTS.md"
         backups = self.home / "backups"
