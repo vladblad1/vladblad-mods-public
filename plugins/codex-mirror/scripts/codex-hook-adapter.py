@@ -137,11 +137,26 @@ def find_bash():
         return custom if Path(custom).is_file() else None
     if not WINDOWS:
         return "/bin/bash" if Path("/bin/bash").is_file() else shutil.which("bash")
-    git = shutil.which("git")
-    for parent in (Path(git).resolve().parents if git else []):
-        candidate = parent / "bin" / "bash.exe"
+    git = git_on_path()
+    if git is None:
+        return None
+    folder = git.resolve().parent  # Git for Windows: <Git>\cmd\git.exe, <Git>\bin\git.exe, <Git>\mingw64\bin\git.exe
+    for candidate in (folder.parent / "bin" / "bash.exe", folder.parent.parent / "bin" / "bash.exe"):
         if candidate.is_file():
             return str(candidate)
+    return None
+
+
+def git_on_path():
+    """git.exe из папок PATH, или None. Текущая папка и относительные строки PATH не смотрятся:
+    `shutil.which` на Windows ищет сначала в текущей папке, и подложенный там git.exe тянул бы свой bash."""
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        folder = folder.strip().strip('"')
+        if not folder or not Path(folder).is_absolute():
+            continue
+        candidate = Path(folder) / "git.exe"
+        if candidate.is_file():
+            return candidate
     return None
 
 

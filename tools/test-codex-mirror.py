@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Испытания мода «Claude ↔ Codex Mirror» во временной домашней папке; настоящие настройки не трогает."""
 import base64
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -37,6 +38,19 @@ ENV_KEYS = ("HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "CODEX_MIR
 def platform_module():
     from codex_mirror import platform as plat
     return plat
+
+
+NO_MODE_BITS = "только на Маке и Linux: на Windows нет битов прав 0600"
+
+
+@contextmanager
+def umask_022():
+    """Обычный umask 022: при нём файл, созданный без явных прав, становится 0644 и читается всеми."""
+    old = os.umask(0o022)
+    try:
+        yield
+    finally:
+        os.umask(old)
 
 
 class TempHome(unittest.TestCase):
@@ -227,6 +241,29 @@ class Writing(TempHome):
         self.assertIsNone(self.plat.write_atomic(path, b"new"))
         self.assertTrue(os.access(path, os.W_OK))
         self.assertTrue(path.stat().st_mode & stat.S_IWRITE)
+
+    @unittest.skipIf(ON_WINDOWS, NO_MODE_BITS)
+    def test_backup_copy_keeps_source_mode(self):
+        """Копия config.toml 0600 не должна читаться всеми; копия 0640 остаётся 0640."""
+        backups = self.home / "backups"
+        with umask_022():
+            for mode in (0o600, 0o640):
+                source = self.home / f"config-{mode:o}.toml"
+                source.write_text('[mcp_servers.x.env]\nKEY = "test-value"\n')
+                os.chmod(source, mode)
+                copy = self.plat.backup(source, backups)
+                self.assertEqual(oct(stat.S_IMODE(copy.stat().st_mode)), oct(mode))
+
+    @unittest.skipIf(ON_WINDOWS, NO_MODE_BITS)
+    def test_new_files_and_log_are_private_umask_untouched(self):
+        with umask_022(), mock.patch.object(self.plat.os, "umask", side_effect=AssertionError("umask тронут")):
+            path = self.home / "new/state.json"
+            self.assertIsNone(self.plat.write_atomic(path, b"{}"))
+            self.plat.log("строка")
+        self.assertEqual(oct(stat.S_IMODE(path.stat().st_mode)), oct(0o600))
+        log = self.plat.state_dir() / self.plat.LOG_NAME
+        self.assertEqual(log.read_text(encoding="utf-8").split(" ", 1)[1], "строка\n")
+        self.assertEqual(oct(stat.S_IMODE(log.stat().st_mode)), oct(0o600))
 
     def test_backup_keeps_ten_newest_when_clock_repeats(self):
         """Часы Windows дают одну метку времени на записи подряд: копии не должны затирать друг друга."""
@@ -547,6 +584,25 @@ class MirrorCarried(MirrorHome):
         self.assertEqual(config["mcp_servers"]["own"], {"command": "own"})
         self.assertTrue(self.text(".agents/skills/alpha/SKILL.md").startswith("---\nname: alpha"))
         self.assertIn(".claude/commands/today.md", self.text(".agents/skills/today/SKILL.md"))
+
+    @unittest.skipIf(ON_WINDOWS, NO_MODE_BITS)
+    def test_config_with_mcp_keys_state_and_backup_are_private(self):
+        (self.codex / "config.toml").unlink()
+        self.put(".claude.json", json.dumps({"mcpServers": {"api": {"command": "srv", "env": {"API_KEY": "test-value"},
+                                                                        "headers": {"X-Key": "test-value"}}}}))
+        with umask_022():
+            mirror, _, _ = self.run_layer()
+        config = self.codex / "config.toml"
+        self.assertIn("API_KEY", config.read_text(encoding="utf-8"))
+        for path in (config, self.state / self.core.STATE_NAME):
+            self.assertEqual(oct(stat.S_IMODE(path.stat().st_mode)), oct(0o600), path.name)
+        self.put(".claude.json", json.dumps({"mcpServers": {"api": {"command": "srv2", "env": {"API_KEY": "v"}}}}))
+        with umask_022():
+            mirror, _, _ = self.run_layer()
+        copies = [p for p in mirror.backups.iterdir() if "config.toml" in p.name]
+        self.assertTrue(copies)
+        self.assertEqual({oct(stat.S_IMODE(p.stat().st_mode)) for p in copies}, {oct(0o600)})
+        self.assertEqual(oct(stat.S_IMODE(config.stat().st_mode)), oct(0o600))
 
     def test_repeat_run_changes_nothing(self):
         self.run_layer()
@@ -1250,6 +1306,72 @@ class HookCommands(ProjectHome):
         self.assertIn("создам", self.message(json.loads(result.stdout)))
 
 
+def adapter_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("codex_hook_adapter_test", SCRIPTS / "codex-hook-adapter.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class WindowsBash(TempHome):
+    """История 52: bash для проверок на Windows — только из Git for Windows рядом с git.exe из PATH.
+    Ветка Windows испытывается и на Маке: признак системы подменён, папки Git — пробные."""
+
+    def setUp(self):
+        super().setUp()
+        self.adapter = adapter_module()
+        self.disk = self.home / "disk"
+        os.environ.pop("CODEX_MIRROR_BASH", None)
+
+    def file(self, rel):
+        path = self.disk / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+        for name in ("git.exe", "git") if path.name == "git.exe" else ():
+            twin = path.with_name(name)  # «git» — чтобы прежний поиск через shutil.which находил его и на Маке
+            twin.write_bytes(b"x")
+            os.chmod(twin, 0o755)
+        return path
+
+    def find(self, path_entries, cwd=None):
+        cwd = cwd or self.home
+        here = os.getcwd()
+        os.chdir(cwd)
+        try:
+            with mock.patch.object(self.adapter, "WINDOWS", True), \
+                    mock.patch.dict(os.environ, {"PATH": os.pathsep.join(str(e) for e in path_entries)}):
+                found = self.adapter.find_bash()
+        finally:
+            os.chdir(here)
+        return Path(found).resolve() if found else None
+
+    def test_bash_next_to_git_cmd_and_mingw(self):
+        bash = self.file("Git/bin/bash.exe").resolve()
+        self.file("Git/cmd/git.exe")
+        self.file("Git/mingw64/bin/git.exe")
+        self.assertEqual(self.find([self.disk / "Git/cmd"]), bash)
+        self.assertEqual(self.find([self.disk / "Git/mingw64/bin"]), bash)
+
+    def test_planted_bash_higher_up_is_not_taken(self):
+        """Подложенный `C:\\bin\\bash.exe` выше папки Git не запускается."""
+        self.file("bin/bash.exe")
+        self.file("Program Files/Git/cmd/git.exe")
+        self.assertIsNone(self.find([self.disk / "Program Files/Git/cmd"]))
+
+    def test_git_in_current_folder_is_ignored(self):
+        """Чужой клон с подложенными git.exe и bin/bash.exe: текущая папка и «.» в PATH не смотрятся."""
+        bash = self.file("Git/bin/bash.exe").resolve()
+        self.file("Git/cmd/git.exe")
+        self.file("clone/bin/bash.exe")
+        self.file("clone/cmd/git.exe")
+        found = self.find([".", "cmd", self.disk / "Git/cmd"], cwd=self.disk / "clone/cmd")
+        self.assertEqual(found, bash)
+
+    def test_no_git_gives_none(self):
+        self.assertIsNone(self.find([self.home / "empty"]))
+
+
 def launcher_module():
     from codex_mirror import launcher
     return launcher
@@ -1609,6 +1731,18 @@ class Package(unittest.TestCase):
                      *(str(p.relative_to(REPO)) for p in PLUGIN.rglob("*.json"))]:
             text = (REPO / path).read_text(encoding="utf-8")
             self.assertEqual(text, json.dumps(json.loads(text), indent=2, ensure_ascii=False) + "\n", path)
+
+    def test_readmes_describe_this_version(self):
+        """README на двух языках говорят о той же версии, что карточка и CHANGELOG: перенос проверок,
+        `adapter_policy`, Git Bash на Windows; следов 0.1.0 («проверки не переносятся») нет."""
+        version = self.read("plugins/codex-mirror/.claude-plugin/plugin.json")["version"]
+        for name, stale in (("README.md", ("Not moved", "does not move hooks", "Not used in")),
+                            ("README.ru.md", ("Не переносятся", "не переносит проверки (hooks)", "не используется"))):
+            text = (PLUGIN / name).read_text(encoding="utf-8")
+            missing = [w for w in (f"· {version} ·", "adapter_policy", "before_run", "Git for Windows", "Git Bash",
+                                   "hooks.json", "base64") if w not in text]
+            left = [w for w in ("0.1.0", *stale) if w in text]
+            self.assertEqual((missing, left), ([], []), name)
 
     def test_no_personal_traces(self):
         """R63: в моде нет путей и слов личной системы; разрешены автор и адрес каталога в карточках."""

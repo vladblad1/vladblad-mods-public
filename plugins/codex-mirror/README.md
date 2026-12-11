@@ -2,7 +2,7 @@
 
 **English** · [По-русски](README.ru.md) · [Release notes](CHANGELOG.md) · [Install](#install)
 
-**Claude Code and Codex** · 0.1.0 · macOS and Windows · Python 3.11+ · [MIT](../../LICENSE)
+**Claude Code and Codex** · 0.2.0 · macOS and Windows · Python 3.11+ · [MIT](../../LICENSE)
 
 If you use both Claude Code and Codex, you keep the same things in two places: project rules, skills, slash commands (your own `/name` commands), subagents (helper assistants) and MCP servers (connections of the assistant to outside tools). This plugin keeps them equal. It runs when a session starts, in either app, and copies what changed from one side to the other. You edit in the app you like and the other one sees the result.
 
@@ -27,7 +27,7 @@ The plugin works on three places: your home settings (`~/.claude` and `~/.codex`
 | Slash commands (rituals) | `.claude/commands/<name>.md` | a skill `<name>` in `.agents/skills/` that tells Codex to follow the command file | Claude → Codex |
 | Subagents | `.claude/agents/<name>.md` | `.codex/agents/<name>.toml` | Both ways |
 | MCP servers | `~/.claude.json` (home), `.mcp.json` (project) | `config.toml`, a block between `# >>> codex-mirror` and `# <<< codex-mirror` | Claude → Codex. Types `stdio` and `http`; others (such as `sse`) are skipped |
-| Hooks (checks that run on events) | `settings.json` | `hooks.json` | **Not moved** in 0.1.0 |
+| Hooks (checks that run on events) | `settings.json` | `hooks.json` | Claude → Codex, run in Codex through an adapter (see below) |
 
 **Rules in detail.**
 
@@ -40,7 +40,15 @@ The plugin works on three places: your home settings (`~/.claude` and `~/.codex`
 
 **Conflicts.** If both sides of a file changed since the last run, in different ways, the plugin changes neither file and tells you in the chat of the session. With `conflict_report` in the settings file such lines can go to your own command instead.
 
-**Hooks.** Hooks are checks that an app runs on events, for example at the start of a session. Hooks that Codex already has are never copied into Claude. If a `hooks.json` with other hooks exists in Codex, you get one line that they stay in Codex. Hooks of Claude are not translated to Codex in this version.
+**Hooks.** Hooks are checks that an app runs on events, for example at the start of a session or before a tool call.
+
+- Claude hooks now work in Codex. The plugin writes a call to a fixed launcher in its state folder into Codex `hooks.json`; the Claude hook text sits in the entry as base64. An adapter turns Codex input into the Claude form, runs the hook with bash and turns the hook answer back.
+- A plugin update does not change the hook entries in `hooks.json`, so Codex does not ask you to approve the mirrored hooks again. A new or changed Claude hook changes its entry, and Codex shows it for approval in `/hooks`.
+- A hook that runs past its timeout is stopped together with its child processes. A failing hook or adapter never ends the Codex session: you get one line instead.
+- **On Windows, Claude hooks need bash from [Git for Windows](https://git-scm.com/download/win) (Git Bash).** The adapter takes only the `bash.exe` that belongs to the Git found on your `PATH` (`Git\bin\bash.exe`); it never looks in the current folder. Without it the hooks do not run and the plugin says so once; the rest of the mirror keeps working. On macOS `/bin/bash` is used.
+- Hooks added by other Claude plugins (with `CLAUDE_PLUGIN_ROOT` in the command) are not mirrored.
+- Hooks that Codex already has stay in its `hooks.json` and are never copied into Claude; you get one line about them. A `hooks.json` that git tracks is not written, because the entry contains a path of your machine; you get a line instead.
+- The `adapter_policy` setting is a path to your own Python file with rules for running hooks (see [Settings file](#settings-file)). Without it hooks run as they are.
 
 **Subagents.** The `model` line in a Codex subagent comes only from `codex_model` in the settings file, or from a Claude subagent that names a `gpt-` model. Without them Codex uses its own default.
 
@@ -50,7 +58,7 @@ The plugin works on three places: your home settings (`~/.claude` and `~/.codex`
 
 - **It writes nothing the first time it sees a place** (your home settings, or a project). It only shows a plan, up to ten lines in the chat. The next session writes. If nothing is shown at the start, there was nothing to do.
 - It does not touch a file that changed differently on both sides, a `config.toml` it cannot edit safely, or a file that git tracks when the new text would contain a path of your machine. You get a line instead.
-- It does not move hooks (see above) and does not delete your files when you uninstall it.
+- It does not move Codex hooks into Claude, does not mirror hooks of other Claude plugins, and does not delete your files when you uninstall it.
 
 ## Install
 
@@ -65,7 +73,7 @@ The plugin needs **Python 3.11 or newer**. It uses only the standard library.
   1. Open [python.org](https://www.python.org/downloads/windows/) → Downloads → the yellow button for the latest Python 3. Do not take Python from the Microsoft Store: it has no `py` command, which Codex on Windows uses.
   2. Run the installer. On its first screen tick **Add python.exe to PATH**. Leave the **py launcher** option on (it is on by default).
   3. Open a new PowerShell window and run `py -3 --version`. It must print 3.11 or higher.
-- **Git for Windows.** The setup guide of Claude Code for Windows lists [Git for Windows](https://git-scm.com/download/win) as a requirement. If Claude Code already runs on your PC, you already have what it needs; this plugin adds no requirement of its own. If you see a hook error after installing, check this requirement first.
+- **Git for Windows.** Claude hooks in Codex run with Git Bash, the bash of [Git for Windows](https://git-scm.com/download/win). The setup guide of Claude Code for Windows lists it as a requirement too, so if Claude Code already runs on your PC, you have it. Without it the mirror still copies rules, skills, commands, subagents and MCP servers, but Claude hooks do not run in Codex, and the plugin says so once.
 
 With an older Python or none the mirror does not run. Claude Code then shows a hook error, and the plugin tells you "Python 3.11+ needed" when it can.
 
@@ -107,7 +115,7 @@ If the terminal says `codex` is not found, use the request above instead.
 
 ### Codex asks you to approve the hook
 
-This is expected. Codex runs a plugin's hooks only after you trust them. Type `/hooks` in the chat of the Codex command-line app (Codex CLI), read the Claude ↔ Codex Mirror command and approve it. **Codex asks again after every update of the plugin**, because the definition changed. Until you approve, the mirror does not start from Codex sessions. It still starts from Claude Code sessions, so if you use both apps, files stay in sync either way.
+This is expected. Codex runs a plugin's hooks only after you trust them. Type `/hooks` in the chat of the Codex command-line app (Codex CLI), read the Claude ↔ Codex Mirror command and approve it. **Codex asks again after every update of the plugin**, because the definition changed. Mirrored Claude hooks are approved the same way: a new or changed Claude hook shows up in `/hooks`, a plugin update does not. Until you approve, the mirror does not start from Codex sessions. It still starts from Claude Code sessions, so if you use both apps, files stay in sync either way.
 
 ### Do not turn on OpenAI's own import with auto-update
 
@@ -147,7 +155,7 @@ Optional. Without it everything runs with the defaults. A broken field is replac
 | `always_projects` | Folders mirrored at every run, not only the project of the open session. A missing folder is skipped; the log gets a line. | `[]` |
 | `conflict_report` | `"chat"`, or a command that receives the lines about two-sided edits on its input (UTF-8, 30 seconds). If the command fails, the lines stay in the chat and one more line says it failed. | `"chat"` |
 | `codex_model` | Model written into Codex subagents. | none |
-| `adapter_policy` | Path to your own policy file for hook translation. Not used in 0.1.0. | none |
+| `adapter_policy` | Path to your own Python file with rules for running Claude hooks in Codex. It may define any of `actor_id`, `requires_live_tool_state`, `plan_hook`, `resolve_scope`, `health_context`, `event_run`, `before_run`; the header of `scripts/codex-hook-adapter.py` describes them. A missing function falls back to the default. Without the file hooks run as they are; a broken file gives one line and hooks run without it. | none |
 
 ## Paths
 
@@ -168,7 +176,7 @@ If one of the two apps has no folder, the home layer is skipped and nothing is c
 
 ## Data and permissions
 
-No key, account or server is involved. The plugin reads and writes only the settings files listed above. It reads `~/.claude.json` and `config.toml`, which may contain keys, and copies MCP server entries between them, including their `env` and header values, because that is what mirroring means. Keep them out of shared folders.
+No key, account or server is involved. The plugin reads and writes only the settings files listed above. It reads `~/.claude.json` and `config.toml`, which may contain keys, and copies MCP server entries between them, including their `env` and header values, because that is what mirroring means. Keep them out of shared folders. On macOS the files the plugin writes anew (such as `config.toml`, `state.json`, `mirror.log`) are created readable only by you, and a backup copy keeps the permissions of its original.
 
 ## Uninstall
 

@@ -25,6 +25,7 @@ REPLACE_RETRIES = 5
 REPLACE_PAUSE = 0.2
 SAFE_LIMIT = 120
 STAMP = "%Y%m%d-%H%M%S-%f"
+PRIVATE_MODE = 0o600  # новые файлы зеркала: в config.toml бывают ключи MCP, в state.json и журнале — пути
 _REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT: так Windows помечает связку папок
 
 
@@ -78,8 +79,9 @@ def log(message: str) -> None:
     line = f"{datetime.now().isoformat(timespec='seconds')} {message}\n"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as stream:
-            stream.write(line)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(path, flags, PRIVATE_MODE), "ab") as stream:  # новый журнал — только владельцу
+            stream.write(line.encode("utf-8"))
         if path.stat().st_size > LOG_LIMIT:
             tail = path.read_bytes()[-LOG_LIMIT // 2:]
             write_atomic(path, tail[tail.find(b"\n") + 1:])
@@ -129,22 +131,22 @@ def lock(path: Path, wait: float = 10.0):
                 _unlock(stream)
 
 
-def _keep_mode(path: Path, tmp: Path) -> None:
-    """Права как у прежнего файла (0755 остаётся 0755); новый файл — обычные права с учётом umask.
-    На Windows прав в этом смысле нет: временный файл и так доступен для записи."""
+def _keep_mode(path: Path, tmp: Path, mode: int | None) -> None:
+    """Права файла: заданные `mode`, иначе как у прежнего файла (0755 остаётся 0755), иначе 0600.
+    umask не трогается: временный файл создан с 0600. На Windows прав в этом смысле нет."""
     if WINDOWS:
         return
-    try:
-        mode = stat.S_IMODE(path.stat().st_mode)
-    except FileNotFoundError:
-        mask = os.umask(0)
-        os.umask(mask)
-        mode = 0o666 & ~mask
+    if mode is None:
+        try:
+            mode = stat.S_IMODE(path.stat().st_mode)
+        except FileNotFoundError:
+            mode = PRIVATE_MODE
     os.chmod(tmp, mode)
 
 
-def write_atomic(path: Path, data: bytes) -> str | None:
-    """Запись через временный файл и os.replace с повтором. None — записано, строка — почему не записано."""
+def write_atomic(path: Path, data: bytes, mode: int | None = None) -> str | None:
+    """Запись через временный файл и os.replace с повтором. None — записано, строка — почему не записано.
+    Права — `mode`; без него как у прежнего файла, новый файл — 0600 (только владельцу)."""
     tmp = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -152,7 +154,7 @@ def write_atomic(path: Path, data: bytes) -> str | None:
         tmp = Path(name)
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
-        _keep_mode(path, tmp)
+        _keep_mode(path, tmp, mode)
         for attempt in range(REPLACE_RETRIES + 1):
             try:
                 os.replace(tmp, path)
@@ -188,7 +190,7 @@ def _copies(backups: Path, mine: re.Pattern) -> list[Path]:
 
 
 def backup(path: Path, backups: Path, keep: int = 10) -> Path | None:
-    """Копия файла в папку резервных копий; для каждого файла хранится не больше `keep` копий."""
+    """Копия файла с его правами в папку резервных копий; для каждого файла хранится не больше `keep` копий."""
     if not path.is_file():
         return None
     base = safe_name(path)
@@ -199,7 +201,8 @@ def backup(path: Path, backups: Path, keep: int = 10) -> Path | None:
         last = datetime.strptime(mine.match(newest[0].name).group(1), STAMP)
         moment = max(moment, last + timedelta(microseconds=1))
     target = backups / f"{base}.{moment.strftime(STAMP)}"
-    if write_atomic(target, path.read_bytes()) is not None:
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if write_atomic(target, path.read_bytes(), mode) is not None:  # копия с правами оригинала: 0600 остаётся 0600
         return None
     copies = _copies(backups, mine)
     for old in copies[:-keep] if keep > 0 else copies:
