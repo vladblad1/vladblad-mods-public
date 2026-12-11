@@ -1,0 +1,45 @@
+# Clear Writing changes
+
+## 0.1.10 · Internal messages / Рабочая переписка
+
+- Review the actual message, handoff, purchase request or table excerpt in Claude Code and Codex. No fictional substitute or public-only restriction.
+- В Claude Code и Codex читатель проверяет сам рабочий текст. Можно сохранить имена, суммы, сроки, номера заказов и ссылки. Обезличивать сообщение не нужно.
+
+## 0.1.9 · Installation and updates / Установка и обновления
+
+- Install from the Claude Code chat in one step. The version check now flags a local preview that may miss GitHub updates.
+- Установите плагин одной командой в чате Claude Code. При проверке версии плагин предупредит, если загружена местная копия, которая может остаться без обновлений с GitHub.
+
+## 0.1.8 · First public version / Первый открытый выпуск
+
+- Ask for the location of missing handoff records. Keep each item’s language when requested.
+- Require direct evidence that quantities overlap, even when both are in the same place. Use everyday wording when asking for clarification.
+
+## 0.1.7 · Local preview
+
+- Require separate evidence for inclusion and permission when some of a resource may be set aside. Ask only for missing facts.
+
+## 0.1.6 · Local preview
+
+- Ask the Claude reader to verify which amounts overlap and how much the recipient may use. Increase its reasoning effort from low to medium.
+- Keep the same reader permissions and a single call per review.
+
+## 0.1.5 · Local preview
+
+- Keep numeric labels separate from quantities. Preserve the full requested amount.
+- Check whether quantities overlap and who can use them before taking action. Keep discovery text consistent across both clients.
+- Add a single-use Codex reader for fictional and public text. It runs on the current ChatGPT subscription with restricted permissions and never falls back to an API key.
+- Choose the native reader up front in restricted Codex sessions.
+- Reject missing answers, incomplete reads, tool attempts and unsupported clients. Do not retry a failed check automatically.
+- Check the helper version along with the skill and both manifests.
+
+## 0.1.4 · Local preview
+
+- Fix the Claude Code reader launch and let the client return a complete answer.
+- Start a fresh Codex reader for public and fictional text. In both apps, omit sensitive details, avoid hints and label fictional checks whenever access restrictions are unverified.
+- Specify the feedback language for the reader. Ask about reserve allocation and missing purchase requirements before recommending an action.
+- Detect stale catalog entries and mismatched package versions in offline tests.
+
+## 0.1.3 · Local preview
+
+- Add a version check for both plugin manifests, the skill, the reader and eight supporting files.
