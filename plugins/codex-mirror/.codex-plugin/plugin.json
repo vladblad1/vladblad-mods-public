@@ -1,0 +1,15 @@
+{
+  "name": "codex-mirror",
+  "version": "0.1.0",
+  "description": "Mirror shared settings between Claude Code and Codex: rules, skills, slash commands, subagents and MCP servers. Works on macOS and Windows.",
+  "author": {
+    "name": "vladblad1"
+  },
+  "repository": "https://github.com/vladblad1/vladblad-mods-public",
+  "license": "MIT",
+  "hooks": "./codex/hooks.json",
+  "interface": {
+    "displayName": "Claude ↔ Codex Mirror",
+    "shortDescription": "Keep Claude Code and Codex settings in sync."
+  }
+}

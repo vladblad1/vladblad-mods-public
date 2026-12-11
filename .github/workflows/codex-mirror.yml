@@ -1,0 +1,81 @@
+# Испытания мода «Claude ↔ Codex Mirror» на Windows и macOS. Красный прогон — версия не выпускается.
+name: codex-mirror
+
+on:
+  push:
+    paths:
+      - "plugins/codex-mirror/**"
+      - "tools/*codex-mirror*"
+      - ".github/workflows/codex-mirror.yml"
+  pull_request:
+    paths:
+      - "plugins/codex-mirror/**"
+      - "tools/*codex-mirror*"
+      - ".github/workflows/codex-mirror.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Испытания мода
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" --version
+          "$PY" tools/test-codex-mirror.py
+      - name: Поиск личного (R63)
+        run: |
+          if grep -rniE "vladblad|/Users/|life-os|lifeos|life_os|ceo-os|ceoos|нео\b|reminders|homebrew|memory_guard" plugins/codex-mirror \
+              | grep -vE 'plugin\.json:[0-9]+:\s*"(name": "vladblad1"|repository": "https://github\.com/vladblad1/vladblad-mods-public")'; then
+            echo "В моде найдены личные пути или слова" >&2
+            exit 1
+          fi
+      - name: Нет служб системы
+        run: |
+          if grep -rnE "launchctl|schtasks|LaunchAgents" plugins/codex-mirror; then
+            echo "В моде не должно быть служб системы" >&2
+            exit 1
+          fi
+
+  windows-probe:
+    # Проба шага 0.2: python3 находится, русский текст не роняет вывод, связка папок без прав администратора.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Где python3
+        shell: cmd
+        run: |
+          where python3
+          python3 --version
+      - name: Русская строка без падения
+        shell: cmd
+        run: python3 -c "import sys; sys.stdout.reconfigure(encoding='utf-8'); print('Зеркало Claude ↔ Codex: русский текст выводится')"
+      - name: Связка папок mklink /J без администратора
+        shell: cmd
+        run: |
+          net session >nul 2>&1 && (echo Запуск от администратора) || (echo Запуск без прав администратора)
+          mkdir "%RUNNER_TEMP%\probe-target"
+          echo probe> "%RUNNER_TEMP%\probe-target\file.txt"
+          cmd /c mklink /J "%RUNNER_TEMP%\probe-link" "%RUNNER_TEMP%\probe-target"
+          type "%RUNNER_TEMP%\probe-link\file.txt"
+          rmdir "%RUNNER_TEMP%\probe-link"
+          type "%RUNNER_TEMP%\probe-target\file.txt"
