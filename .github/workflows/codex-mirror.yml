@@ -68,7 +68,8 @@ jobs:
           python3 --version
       - name: Русская строка без падения
         shell: cmd
-        run: python3 -c "import sys; sys.stdout.reconfigure(encoding='utf-8'); print('Зеркало Claude ↔ Codex: русский текст выводится')"
+        run: |
+          python3 -c "import sys; sys.stdout.reconfigure(encoding='utf-8'); print('Зеркало Claude ↔ Codex: русский текст выводится')"
       - name: Связка папок mklink /J без администратора
         shell: cmd
         run: |
