@@ -2,7 +2,16 @@
 
 **English** · [По-русски](README.ru.md) · [Release notes](CHANGELOG.md) · [Install](#install)
 
-**Claude Code and Codex** · 0.2.0 · macOS and Windows · Python 3.11+ · [MIT](../../LICENSE)
+**Claude Code and Codex** · 0.2.0 · macOS · Windows (beta) · Python 3.11+ · [MIT](../../LICENSE)
+
+> **Windows is beta.** The plugin is built and used daily on macOS. On Windows it was tried once, on a test PC (Windows 11 on ARM, Claude Code 2.1.345, Codex 0.177.1, Python 3.15, Git for Windows 2.56), without signing in to the accounts. What worked there: installing the plugin into both apps; skills, slash commands, subagents and rules moving across; a skill made in Codex moving to Claude; a Claude hook running from Codex through Git Bash.
+>
+> Not tried on Windows: a real session start after signing in, approving the hook in Codex `/hooks`, Windows on Intel or AMD processors, Windows 10, a user folder with spaces or non-Latin letters in its name.
+>
+> If something breaks on Windows:
+> 1. Stop the plugin as described in [Turn off without removing](#turn-off-without-removing). What the mirror already moved stays in place; overwritten files are in the `backups` folder (see [Paths](#paths)).
+> 2. Open an issue in this repository with your Windows version, the output of `py -3 scripts/codex-mirror.py status` and the last lines of `mirror.log` from `%LOCALAPPDATA%\codex-mirror`. Remove personal paths and names first.
+> 3. A fix is welcome as a pull request. The author does not test on Windows, so Windows fixes come from Windows users.
 
 If you use both Claude Code and Codex, you keep the same things in two places: project rules, skills, slash commands (your own `/name` commands), subagents (helper assistants) and MCP servers (connections of the assistant to outside tools). This plugin keeps them equal. It runs when a session starts, in either app, and copies what changed from one side to the other. You edit in the app you like and the other one sees the result.
 
