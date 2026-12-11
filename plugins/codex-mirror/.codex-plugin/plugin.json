@@ -1,6 +1,6 @@
 {
   "name": "codex-mirror",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Mirror shared settings between Claude Code and Codex: rules, skills, slash commands, subagents and MCP servers. Works on macOS and Windows.",
   "author": {
     "name": "vladblad1"

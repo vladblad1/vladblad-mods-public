@@ -22,7 +22,7 @@ import shlex
 import shutil
 import tomllib
 
-from codex_mirror import platform
+from codex_mirror import launcher, platform
 
 TOOL_EVENTS = {"PreToolUse", "PostToolUse", "PermissionRequest"}
 EFFORT_BY_MODEL = {"haiku": "low", "sonnet": "medium"}
@@ -73,12 +73,16 @@ def dump_json(data) -> str:
 
 
 def parse_adapter(command) -> dict | None:
-    """Команда проверки, собранная зеркалом, → её поля (`claude-command`, `event`, …); чужая — None."""
+    """Запись зеркала в Codex → её поля (`claude-command`, `event`, `matcher`, …); чужая — None.
+
+    Узнаёт запись запускателя (`--cmd64`, `--matcher64` в base64) и прежнего переходника (`--claude-command`).
+    """
     try:
         words = shlex.split(command or "")
     except ValueError:
         return None
-    start = next((i for i, word in enumerate(words) if word.replace("\\", "/").endswith(ADAPTER_NAME)), None)
+    names = (ADAPTER_NAME, launcher.LAUNCHER_NAME)
+    start = next((i for i, word in enumerate(words) if word.replace("\\", "/").endswith(names)), None)
     if start is None:
         return None
     found, index = {}, start + 1
@@ -88,7 +92,19 @@ def parse_adapter(command) -> dict | None:
             index += 2
         else:
             index += 1
+    for coded, plain in (("cmd64", "claude-command"), ("matcher64", "matcher")):
+        if coded in found:
+            text = launcher.decode(found.pop(coded))
+            if text is None:
+                return None
+            found[plain] = text
     return found if "claude-command" in found else None
+
+
+def is_mod_hook(command) -> bool:
+    """Проверку поставил мод (свою папку он знает через `CLAUDE_PLUGIN_ROOT`) — её не переносим."""
+    text = str(command or "")
+    return "CLAUDE_PLUGIN_ROOT" in text or MOD_MARK in text
 
 
 def hooks_to_claude(codex: dict) -> dict:
@@ -530,22 +546,18 @@ class Mirror:
     # ----- проверки -----
 
     def hooks_to_codex(self, hooks: dict) -> dict:
-        """Проверки Claude → записи Codex через переходник (только командные проверки)."""
+        """Проверки Claude → записи Codex через запускатель (командные проверки, кроме проверок модов)."""
         out = {}
         for event, groups in hooks.items():
             translated = []
             for group in groups:
                 items = []
                 for hook in group.get("hooks", []):
-                    if hook.get("type") != "command":
+                    if hook.get("type") != "command" or is_mod_hook(hook.get("command")):
                         continue
-                    args = list(self.adapter_cmd) + ["--event", event]
-                    if "matcher" in group:
-                        args += ["--matcher", group["matcher"]]
-                    if "timeout" in hook:
-                        args += ["--timeout", str(hook["timeout"])]
-                    args += ["--claude-command", hook["command"]]
-                    items.append({k: (shlex.join(args) if k == "command" else v) for k, v in hook.items()})
+                    line = launcher.command_line(self.adapter_cmd, event, hook.get("timeout"), hook["command"],
+                                                 group.get("matcher"))
+                    items.append({k: (line if k == "command" else v) for k, v in hook.items()})
                 if not items:
                     continue
                 new = {}

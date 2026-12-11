@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Испытания мода «Claude ↔ Codex Mirror» во временной домашней папке; настоящие настройки не трогает."""
+import base64
 import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import tomllib
 import unittest
 from unittest import mock
@@ -28,7 +31,7 @@ sys.path.insert(0, str(SCRIPTS))
 ON_WINDOWS = os.name == "nt"
 ONLY_WINDOWS = "только на Windows: проверяется в GitHub Actions на windows-latest"
 ENV_KEYS = ("HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "CODEX_MIRROR_STATE",
-            "CODEX_MIRROR_CONFIG", "CODEX_MIRROR_FORCE_COPY", "LOCALAPPDATA", "APPDATA")
+            "CODEX_MIRROR_CONFIG", "CODEX_MIRROR_FORCE_COPY", "CODEX_MIRROR_BASH", "LOCALAPPDATA", "APPDATA")
 
 
 def platform_module():
@@ -449,7 +452,7 @@ class Reporting(TempHome):
         self.assertEqual(lines[-1], "ещё 3")
 
 
-ADAPTER = ["python3", "/A/codex-hook-adapter.py"]
+ADAPTER = ["python3", "/A/launcher.py"]
 READER_MD = "---\nname: reader\ndescription: Читает: всё подряд\nmodel: sonnet\n---\nТы читатель.\n\n1. Читай.\n"
 
 
@@ -531,7 +534,7 @@ class MirrorCarried(MirrorHome):
         hooks = self.codex_hooks()
         first = hooks["hooks"]["PreToolUse"][0]
         self.assertEqual(len(hooks["hooks"]["PreToolUse"]), 2)
-        self.assertIn("--matcher Write|Edit", first["hooks"][0]["command"].replace("'", ""))
+        self.assertIn("--matcher64 " + b64("Write|Edit"), first["hooks"][0]["command"])
         self.assertNotIn("matcher", first)
         lists = {k: v for k, v in self.claude_settings["hooks"].items() if isinstance(v, list)}
         self.assertEqual(self.core.hooks_to_claude(hooks), lists)
@@ -555,14 +558,14 @@ class MirrorCarried(MirrorHome):
 
     def test_codex_edit_of_hooks_and_mcp_is_rebuilt_from_claude(self):
         self.run_layer()
-        self.put(".codex/hooks.json", self.text(".codex/hooks.json").replace("echo hi", "echo codex"))
+        self.put(".codex/hooks.json", self.text(".codex/hooks.json").replace(b64("echo hi"), b64("echo codex")))
         self.put(".codex/config.toml", self.text(".codex/config.toml").replace("https://e.example", "https://e2.example"))
         claude_json = self.text(".claude.json")
         _, lines, _ = self.run_layer()
         self.assertEqual(self.text(".claude/settings.json"), self.settings_before)
         self.assertEqual(self.text(".claude.json"), claude_json)
-        self.assertIn("echo hi", self.text(".codex/hooks.json"))
-        self.assertNotIn("echo codex", self.text(".codex/hooks.json"))
+        self.assertIn(b64("echo hi"), self.text(".codex/hooks.json"))
+        self.assertNotIn(b64("echo codex"), self.text(".codex/hooks.json"))
         self.assertEqual(tomllib.loads(self.text(".codex/config.toml"))["mcp_servers"]["exa"]["url"], "https://e.example/mcp")
         self.assertEqual(len(self.lines_of(lines, "info")), 2)
 
@@ -1115,9 +1118,12 @@ class SessionStart(ProjectHome):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("x\n", encoding="utf-8")
         ours = {"type": "command", "command": 'python3 "/x/codex-hook-adapter.py" --claude-command abc --event Stop'}
+        launched = {"type": "command", "command": f'python3 "{(self.state / "launcher.py").as_posix()}" '
+                                                  f'--event Stop --timeout 600 --cmd64 {b64("abc")}'}
         foreign = {"type": "command", "command": "echo own"}
         self.put(".codex/hooks.json", self.core.dump_json({"hooks": {
-            "Stop": [{"hooks": [ours]}, {"hooks": [foreign]}], "PreToolUse": [{"matcher": "x", "hooks": [ours]}]}}))
+            "Stop": [{"hooks": [ours, launched]}, {"hooks": [foreign]}],
+            "PreToolUse": [{"matcher": "x", "hooks": [launched]}]}}))
         config = self.put(".codex/config.toml", 'project_doc_fallback_filenames = ["CLAUDE.md"]  # codex-mirror\n')
         rules = self.put(".codex/AGENTS.md", "перенесённые правила\n")
         result = self.entry("uninstall")
@@ -1228,6 +1234,245 @@ class HookCommands(ProjectHome):
         self.assertIn("создам", self.message(json.loads(result.stdout)))
 
 
+def launcher_module():
+    from codex_mirror import launcher
+    return launcher
+
+
+def b64(text):
+    return base64.b64encode(text.encode("utf-8")).decode("ascii")
+
+
+# Кавычки обоих видов, `$`, пробелы, обратная черта и кириллица — всё, что ломает склейку строк в оболочку.
+TRICKY = r"""printf '%s|' "дом $HOME" 'кав "x" $X' 'a\b c' "$((1+2))" \"ё\" >> "$OUT_FILE" """.strip()
+POLICY_FUNCTIONS = ("actor_id", "requires_live_tool_state", "plan_hook", "resolve_scope", "health_context",
+                    "event_run")
+
+
+class StageB(ProjectHome):
+    """Истории 33, 50–55: проверки Claude работают под Codex через запускатель в папке состояния."""
+
+    def setUp(self):
+        super().setUp()
+        self.launcher = launcher_module()
+
+    def claude_hooks(self, *commands, event="PreToolUse", matcher="Bash", timeout=None):
+        hooks = [{"type": "command", "command": command} for command in commands]
+        if timeout is not None:
+            for hook in hooks:
+                hook["timeout"] = timeout
+        group = {"hooks": hooks} if matcher is None else {"matcher": matcher, "hooks": hooks}
+        self.put(".claude/settings.json", self.core.dump_json({"hooks": {event: [group]}}))
+
+    def adapter(self):
+        return ["python3", (self.state / self.launcher.LAUNCHER_NAME).as_posix()]
+
+    def mirror(self, root=PLUGIN):
+        self.codex.mkdir(exist_ok=True)
+        self.launcher.install(self.state, root)
+        self.run_layer(adapter=self.adapter())
+        return json.loads(self.text(".codex/hooks.json"))
+
+    def payload(self, event="PreToolUse"):
+        data = {"hook_event_name": event, "session_id": "t", "cwd": str(self.home)}
+        if event in ("PreToolUse", "PostToolUse"):
+            data.update(tool_name="exec_command", tool_input={"cmd": "ls"})
+        return data
+
+    def codex_run(self, command, event="PreToolUse", **env):
+        """Как Codex зовёт запись `hooks.json`: команда, на входе JSON события."""
+        words = shlex.split(command)
+        self.assertEqual(words[0], "python3")
+        env = self.child_env(CODEX_MIRROR_STATE=str(self.state), CODEX_MIRROR_CONFIG=str(self.config), **env)
+        return subprocess.run([sys.executable, *words[1:]], input=json.dumps(self.payload(event), ensure_ascii=False),
+                              capture_output=True, text=True, encoding="utf-8", env=env, timeout=60, cwd=self.home)
+
+    def only_entry(self, hooks, event="PreToolUse"):
+        (group,) = hooks["hooks"][event]
+        (entry,) = group["hooks"]
+        return entry["command"]
+
+    def need_bash(self):
+        bash = git_bash()
+        if bash is None:
+            self.skipTest("нет bash: проверки Claude идут через bash")
+        return bash
+
+    def test_codex_command_shape(self):
+        path = (self.state / "launcher.py").as_posix()
+        got = self.launcher.codex_command(self.state, "PreToolUse", 10, TRICKY, "Write|Edit")
+        self.assertEqual(got, f'python3 "{path}" --event PreToolUse --timeout 10 --cmd64 {b64(TRICKY)} '
+                              f'--matcher64 {b64("Write|Edit")}')
+        self.assertEqual(self.launcher.codex_command(self.state, "Stop", 600, "x", None),
+                         f'python3 "{path}" --event Stop --timeout 600 --cmd64 {b64("x")}')
+        self.assertNotIn("\\", got)
+
+    def test_command_reaches_bash_byte_for_byte(self):
+        bash = self.need_bash()
+        self.claude_hooks(TRICKY)
+        command = self.only_entry(self.mirror())
+        self.assertIn(b64(TRICKY), command)
+        via = self.home / "via-codex.txt"
+        result = self.codex_run(command, OUT_FILE=str(via))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        direct = self.home / "direct.txt"
+        subprocess.run([bash, "-c", TRICKY], env=self.child_env(OUT_FILE=str(direct)), input="", check=True,
+                       capture_output=True, timeout=30)
+        self.assertEqual(via.read_bytes(), direct.read_bytes())
+        self.assertIn("кав \"x\" $X|a\\b c|3|", via.read_text(encoding="utf-8"))
+
+    def test_hung_check_stops_with_children(self):
+        self.need_bash()
+        pid_file = self.home / "child.pid"
+        self.claude_hooks('sleep 30 & echo $! > "$PID_FILE"; wait', timeout=2)
+        command = self.only_entry(self.mirror())
+        start = time.monotonic()
+        result = self.codex_run(command, PID_FILE=str(pid_file))
+        self.assertLess(time.monotonic() - start, 15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("systemMessage", json.loads(result.stdout))
+        if not ON_WINDOWS:  # номер процесса Git Bash на Windows не совпадает с номером Windows
+            pid = int(pid_file.read_text(encoding="utf-8"))
+            for _ in range(40):
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail(f"дочерний процесс {pid} жив")
+
+    def test_without_bash_one_line_once_then_silence(self):
+        mark = self.home / "ran"
+        self.claude_hooks('touch "$MARK"')
+        command = self.only_entry(self.mirror())
+        env = {"CODEX_MIRROR_BASH": str(self.home / "no-bash.exe"), "MARK": str(mark)}
+        first = self.codex_run(command, **env)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn("Git for Windows (git-scm.com)", json.loads(first.stdout)["systemMessage"])
+        second = self.codex_run(command, **env)
+        self.assertEqual((second.returncode, second.stdout.strip()), (0, ""))
+        self.assertFalse(mark.exists())
+
+    def test_new_plugin_root_keeps_hooks_changed_command_rewrites(self):
+        self.claude_hooks("echo one")
+        self.mirror()
+        before = self.text(".codex/hooks.json")
+        other = self.home / "plugin-v2"
+        (other / "scripts").mkdir(parents=True)
+        self.mirror(root=other)
+        self.assertEqual((self.state / "plugin-root.txt").read_text(encoding="utf-8").strip(), str(other))
+        self.assertEqual(self.text(".codex/hooks.json"), before)
+        self.claude_hooks("echo two")
+        self.mirror(root=other)
+        after = self.text(".codex/hooks.json")
+        self.assertNotEqual(after, before)
+        self.assertIn(b64("echo two"), after)
+
+    def test_launcher_calls_current_adapter(self):
+        self.claude_hooks("echo one")
+        command = self.only_entry(self.mirror())
+        other = self.home / "plugin-v2"
+        self.put("plugin-v2/scripts/codex-hook-adapter.py",
+                 'import json, sys\nprint(json.dumps({"systemMessage": "v2 " + " ".join(sys.argv[1:3])}))\n')
+        self.launcher.install(self.state, other)
+        result = self.codex_run(command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["systemMessage"], "v2 --event PreToolUse")
+
+    def test_launcher_without_adapter_says_and_exits_zero(self):
+        self.claude_hooks("echo one")
+        command = self.only_entry(self.mirror())
+        (self.state / "plugin-root.txt").write_text(str(self.home / "gone") + "\n", encoding="utf-8")
+        result = self.codex_run(command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("codex-hook-adapter.py", json.loads(result.stdout)["systemMessage"])
+
+    def test_broken_input_never_breaks_session(self):
+        self.claude_hooks("echo one")
+        command = self.only_entry(self.mirror())
+        words = shlex.split(command)
+        env = self.child_env(CODEX_MIRROR_STATE=str(self.state), CODEX_MIRROR_CONFIG=str(self.config))
+        result = subprocess.run([sys.executable, *words[1:]], input="не JSON", capture_output=True, text=True,
+                                encoding="utf-8", env=env, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("systemMessage", json.loads(result.stdout))
+
+    def test_mod_hooks_are_not_carried(self):
+        mod = 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/x.py"'
+        self.claude_hooks(mod, "echo own", event="Stop", matcher=None)
+        text = json.dumps(self.mirror())
+        self.assertNotIn(b64(mod), text)
+        self.assertIn(b64("echo own"), text)
+
+    def test_policy_functions_are_used(self):
+        self.need_bash()
+        policy = self.put("policy.py", textwrap.dedent("""
+            def plan_hook(root, payload, event, command, matcher):
+                return ("skip" if "skip-me" in command else "run"), command, matcher
+
+            def before_run(context):
+                return {"env": {"MIRROR_POLICY_VALUE": "из политики " + context["event"]}}
+            """))
+        self.config.mkdir()
+        (self.config / "settings.json").write_text(json.dumps({"adapter_policy": str(policy)}), encoding="utf-8")
+        out, mark = self.home / "out.txt", self.home / "skipped"
+        self.claude_hooks('printf %s "$MIRROR_POLICY_VALUE" > "$OUT_FILE"', 'touch "$MARK" # skip-me')
+        hooks = self.mirror()
+        for entry in hooks["hooks"]["PreToolUse"][0]["hooks"]:
+            result = self.codex_run(entry["command"], OUT_FILE=str(out), MARK=str(mark))
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(out.read_text(encoding="utf-8"), "из политики PreToolUse")
+        self.assertFalse(mark.exists())
+
+    def test_without_policy_checks_run_and_broken_policy_is_said(self):
+        self.need_bash()
+        out = self.home / "out.txt"
+        self.claude_hooks('printf ok > "$OUT_FILE"; echo \'{"hookSpecificOutput": {"hookEventName": "PreToolUse", '
+                          '"permissionDecision": "deny", "permissionDecisionReason": "нельзя"}}\'')
+        command = self.only_entry(self.mirror())
+        result = self.codex_run(command, OUT_FILE=str(out))
+        answer = json.loads(result.stdout)["hookSpecificOutput"]
+        self.assertEqual((answer["permissionDecision"], answer["permissionDecisionReason"]), ("deny", "нельзя"))
+        self.assertEqual(out.read_text(encoding="utf-8"), "ok")
+        out.unlink()
+        self.config.mkdir()
+        broken = self.put("broken.py", "def (:\n")
+        (self.config / "settings.json").write_text(json.dumps({"adapter_policy": str(broken)}), encoding="utf-8")
+        result = self.codex_run(command, OUT_FILE=str(out))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("broken.py", json.loads(result.stdout).get("systemMessage", ""))
+        self.assertEqual(out.read_text(encoding="utf-8"), "ok")
+
+    def test_session_start_installs_launcher_tracked_hooks_not_written(self):
+        self.make_global()
+        hooks = self.core.dump_json({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo own"}]}]}})
+        app = self.make_repo("work/app", {".claude/settings.json": hooks, ".codex/hooks.json": "{}\n"})
+        self.hook(app)
+        text = self.message(self.hook(app))
+        self.assertEqual((self.state / "plugin-root.txt").read_text(encoding="utf-8").strip(), str(PLUGIN.resolve()))
+        self.assertTrue((self.state / "launcher.py").is_file())
+        self.assertEqual(self.text("work/app/.codex/hooks.json"), "{}\n")
+        self.assertIn(".codex/hooks.json", text.replace("\\", "/"))
+        plain = self.make_repo("work/plain", {".claude/settings.json": hooks})
+        self.hook(plain)
+        self.hook(plain)
+        self.assertIn(b64("echo own"), self.text("work/plain/.codex/hooks.json"))
+
+    def test_adapter_header_and_no_shell_string(self):
+        text = (SCRIPTS / "codex-hook-adapter.py").read_text(encoding="utf-8")
+        header = text.split('"""')[1]
+        for name in POLICY_FUNCTIONS:
+            self.assertIn(name, header)
+        self.assertIn("Без политики", header)
+        self.assertNotIn("shell=True", text)
+
+    def test_changelog_starts_with_this_version(self):
+        version = json.loads((PLUGIN / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
+        first = (PLUGIN / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()[0]
+        self.assertEqual(first, f"# Claude ↔ Codex Mirror {version}")
+
+
 class Package(unittest.TestCase):
     def setUp(self):
         self.assertTrue((PLUGIN / "scripts/codex_mirror/platform.py").is_file(), "нет исходников мода")
@@ -1240,7 +1485,7 @@ class Package(unittest.TestCase):
         codex = self.read("plugins/codex-mirror/.codex-plugin/plugin.json")
         for card in (claude, codex):
             self.assertEqual(card["name"], "codex-mirror")
-            self.assertEqual(card["version"], "0.1.0")
+            self.assertEqual(card["version"], "0.2.0")
             self.assertEqual(card["license"], "MIT")
         self.assertNotIn("hooks", claude)
         self.assertEqual(codex["hooks"], "./codex/hooks.json")
@@ -1314,7 +1559,7 @@ class InstallCheck(unittest.TestCase):
             (copy / "scripts/codex_mirror/__pycache__/platform.cpython-311.pyc").write_bytes(b"x")
             result = self.run_check(copy)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertRegex(result.stdout, r"^PASS Claude ↔ Codex Mirror 0\.1\.0: \d+ files match")
+            self.assertRegex(result.stdout, r"^PASS Claude ↔ Codex Mirror 0\.2\.0: \d+ files match")
             (copy / "extra.txt").write_text("лишний")
             result = self.run_check(copy)
             self.assertEqual(result.returncode, 1)

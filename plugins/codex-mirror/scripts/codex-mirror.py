@@ -46,10 +46,10 @@ import os  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from codex_mirror import core, platform, projects, report, settings  # noqa: E402
+from codex_mirror import core, launcher, platform, projects, report, settings  # noqa: E402
 
 LOCK_NAME = "mirror.lock"
-LAUNCHER_FILES = ("launcher.py", "plugin-root.txt")
+PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_MARKS = (".claude", ".codex", ".agents", "CLAUDE.md", "AGENTS.md", ".mcp.json")
 STATUS_LOG_LINES = 20
 
@@ -168,7 +168,8 @@ def mirror_once(session_dir):
             return ""
         cfg = settings.load(platform.config_dir())
         lines = report.Report()
-        mirror = GuardedMirror(state_dir, cfg, lines)
+        path = launcher.install(state_dir, PLUGIN_ROOT)
+        mirror = GuardedMirror(state_dir, cfg, lines, adapter_cmd=["python3", str(path)])
         _sync_layer(mirror, core.global_layer())
         for project in _targets(session_dir, cfg):
             _sync_project(mirror, project)
@@ -226,64 +227,17 @@ def status():
     return 0
 
 
-def _is_ours(command, launcher):
-    text = str(command or "")
-    return core.parse_adapter(text) is not None or launcher in text.replace("\\", "/")
-
-
-def _strip_hooks(path, launcher, backups):
-    """Убрать из файла проверок Codex записи зеркала. Возвращает число убранных записей."""
-    raw = core.read(path)
-    if raw is None:
-        return 0
-    try:
-        data = json.loads(raw)
-    except ValueError:
-        return 0
-    if not isinstance(data, dict) or not isinstance(data.get("hooks"), dict):
-        return 0
-    removed, events = 0, {}
-    for event, groups in data["hooks"].items():
-        kept_groups = []
-        for group in groups or []:
-            hooks = group.get("hooks") or []
-            kept = [hook for hook in hooks if not _is_ours(hook.get("command"), launcher)]
-            removed += len(hooks) - len(kept)
-            if kept:
-                kept_groups.append({**group, "hooks": kept})
-        if kept_groups:
-            events[event] = kept_groups
-    if not removed:
-        return 0
-    platform.backup(path, backups)
-    error = platform.write_atomic(path, core.dump_json({**data, "hooks": events}).encode("utf-8"))
-    if error:
-        print(error)
-        return 0
-    return removed
-
-
 def uninstall():
     state_dir = platform.state_dir()
-    backups = state_dir / core.BACKUPS_NAME
-    for name in LAUNCHER_FILES:
-        path = state_dir / name
-        if path.exists():
-            path.unlink()
-            print(f"убрал {path}")
     try:
         planned = json.loads((state_dir / core.STATE_NAME).read_text(encoding="utf-8")).get("planned") or []
     except (OSError, ValueError, AttributeError):
         planned = []
     files = [platform.codex_home() / "hooks.json"]
     files += [Path(key) / ".codex" / "hooks.json" for key in planned if key != "global"]
-    launcher = (state_dir / "launcher.py").as_posix()
-    for path in files:
-        count = _strip_hooks(path, launcher, backups)
-        if count:
-            print(f"убрал записи зеркала из {path}: {count}")
+    launcher.uninstall(state_dir, files)
     print("перенесённые файлы (правила, навыки, помощники, подключения) остались на месте")
-    print(f"прежние версии изменённых файлов — в {backups}")
+    print(f"прежние версии изменённых файлов — в {state_dir / core.BACKUPS_NAME}")
     print("сам мод удалите в списке модов Claude и Codex")
     return 0
 
