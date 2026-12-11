@@ -30,6 +30,7 @@ EFFORTS = {"minimal", "low", "medium", "high", "xhigh"}
 WRITING_TOOLS = re.compile(r"\b(Write|Edit|MultiEdit|NotebookEdit|Bash)\b")
 BLOCK_START = "# >>> codex-mirror: подключения из Claude. Правьте их в Claude: правка здесь будет заменена."
 OLD_BLOCK_STARTS = ("# >>> codex-mirror: подключения из Claude. Правка здесь переносится в Claude.",)
+BLOCK_STARTS = (BLOCK_START, *OLD_BLOCK_STARTS)
 BLOCK_END = "# <<< codex-mirror"
 MOD_MARK = "token-economy/codex/codex-hook.py"  # проверки соседнего мода ставит его установщик
 ADAPTER_NAME = "codex-hook-adapter.py"
@@ -224,7 +225,7 @@ def mcp_to_codex(server: dict):
 
 def split_block(text: str):
     """config.toml → (текст до блока зеркала, текст после блока)."""
-    for start_mark in (BLOCK_START, *OLD_BLOCK_STARTS):
+    for start_mark in BLOCK_STARTS:
         if start_mark in text and BLOCK_END in text[text.index(start_mark):]:
             start = text.index(start_mark)
             end = text.index(BLOCK_END, start) + len(BLOCK_END)
@@ -317,6 +318,7 @@ class Mirror:
         self.backups = self.state_dir / BACKUPS_NAME
         self.changes: list[str] = []      # что изменено за прогон — в журнал
         self._created: list[Path] = []
+        self._pending: dict[Path, str] = {}  # общий config.toml Codex: два шага, одна запись за прогон
         self._links_work: bool | None = None
         self.state = self._load()
         self._files_before = copy.deepcopy(self.state["files"])
@@ -348,6 +350,7 @@ class Mirror:
         return list(self._created)
 
     def save(self) -> None:
+        self.flush()
         data = dict(self.state)
         if self.dry_run:
             data["files"] = self._files_before  # пробный прогон отпечатков не запоминает
@@ -394,6 +397,25 @@ class Mirror:
             self._created.append(path)
         self.changes.append(f"{'изменил' if existed else 'создал'} {path}")
         return True
+
+    def read_text(self, path: Path) -> str | None:
+        """Текст файла с учётом отложенной записи этого прогона."""
+        path = Path(path)
+        return self._pending[path] if path in self._pending else read(path)
+
+    def stage_text(self, path: Path, text: str) -> bool:
+        """Отложить запись до `flush`: файл правят несколько шагов, а пишется он один раз за прогон."""
+        if self.dry_run:
+            return self.write_text(path, text)
+        self._pending[Path(path)] = text
+        return True
+
+    def flush(self) -> None:
+        """Записать отложенное: файл, чей текст не изменился, не трогается (ни записи, ни резервной копии)."""
+        pending, self._pending = self._pending, {}
+        for path, text in pending.items():
+            if read(path) != text:
+                self.write_text(path, text)
 
     def remove_file(self, path: Path) -> bool:
         if not path.exists():
@@ -667,7 +689,7 @@ class Mirror:
     def sync_mcp(self, layer: Layer) -> None:
         raw = read(layer.claude_mcp)
         claude_all = (json.loads(raw).get("mcpServers") or {}) if raw else {}
-        config_text = read(layer.codex_config) or ""
+        config_text = self.read_text(layer.codex_config) or ""
         try:
             codex_all = tomllib.loads(config_text).get("mcp_servers", {}) if config_text else {}
         except tomllib.TOMLDecodeError:
@@ -712,7 +734,9 @@ class Mirror:
         new_text = before + ("\n\n" + block if block else "") + ("\n\n" + after if after else "") + "\n"
         if new_text.lstrip("\n").strip() != config_text.strip():
             tomllib.loads(new_text)  # не записываем то, что Codex не прочтёт
-            self.write_text(layer.codex_config, new_text.lstrip("\n"))
+            # Общий config.toml правит и шаг правил (строка project_doc_fallback_filenames) — пишем раз за прогон.
+            write = self.stage_text if layer.kind == "global" else self.write_text
+            write(layer.codex_config, new_text.lstrip("\n"))
 
     # ----- навыки -----
 

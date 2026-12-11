@@ -1097,6 +1097,33 @@ class SessionStart(ProjectHome):
         self.assertIn("CLAUDE.md", tomllib.loads(self.text(".codex/config.toml"))["project_doc_fallback_filenames"])
         self.assertIsNone(self.hook(app))
 
+    def test_config_toml_made_by_mirror_is_written_once_then_left_alone(self):
+        """Приёмка F2, условие 1: файл создаёт само зеркало — строка правил и блок подключений уживаются,
+        первый настоящий прогон пишет файл не больше раза, следующие не пишут и не делают копий."""
+        self.make_global()
+        self.put(".claude.json", json.dumps({"mcpServers": {"exa": {"type": "http", "url": "https://e.example/mcp"}}}))
+        app = self.make_project()
+        config = self.codex / "config.toml"
+
+        def config_copies():
+            folder = self.state / "backups"
+            return sorted(p.name for p in folder.iterdir() if "config.toml" in p.name) if folder.is_dir() else []
+
+        self.hook(app)  # первый прогон — только план
+        self.assertFalse(config.exists())
+        self.hook(app)  # первый настоящий: создаёт файл; второй записи не было — значит, нет и копии
+        self.assertEqual(config_copies(), [])
+        data = tomllib.loads(config.read_text(encoding="utf-8"))
+        self.assertIn("CLAUDE.md", data["project_doc_fallback_filenames"])
+        self.assertEqual(data["mcp_servers"]["exa"]["url"], "https://e.example/mcp")
+        first = config.stat()
+        for _ in range(3):
+            self.assertIsNone(self.hook(app))
+            again = config.stat()
+            self.assertEqual((again.st_ino, again.st_mtime_ns), (first.st_ino, first.st_mtime_ns))
+            self.assertEqual(config_copies(), [])
+        self.assertEqual(tomllib.loads(config.read_text(encoding="utf-8")), data)
+
     def test_plan_is_cut_to_ten_lines_with_rest_count(self):
         app = self.make_project(skills=[f"s{n:02}" for n in range(14)])
         text = self.message(self.hook(app))

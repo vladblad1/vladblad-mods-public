@@ -30,7 +30,7 @@ def ensure_fallback(codex_config: Path, mirror) -> bool:
     codex_config = Path(codex_config)
     if not codex_config.parent.is_dir():
         return True
-    text = core.read(codex_config) or ""
+    text = mirror.read_text(codex_config) or ""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
@@ -48,7 +48,9 @@ def ensure_fallback(codex_config: Path, mirror) -> bool:
         expected = dict(data, **{FALLBACK_KEY: current + ["CLAUDE.md"]})
     else:
         lines = text.splitlines(keepends=True)
-        at = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
+        # До первой таблицы и до блока подключений зеркала: внутри блока строку стёр бы шаг подключений.
+        at = next((i for i, line in enumerate(lines)
+                   if line.lstrip().startswith("[") or line.startswith(core.BLOCK_STARTS)), len(lines))
         head = "".join(lines[:at])
         if head and not head.endswith("\n"):
             head += "\n"
@@ -59,7 +61,7 @@ def ensure_fallback(codex_config: Path, mirror) -> bool:
             return _manual(mirror, codex_config, "правка изменила бы другие настройки")
     except tomllib.TOMLDecodeError:
         return _manual(mirror, codex_config, "правка испортила бы файл")
-    return mirror.write_text(codex_config, new_text)
+    return mirror.stage_text(codex_config, new_text)
 
 
 def _differ(mirror, key: str, where: str, claude_text: str, codex_text: str) -> None:

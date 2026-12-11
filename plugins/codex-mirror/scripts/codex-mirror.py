@@ -173,6 +173,7 @@ def mirror_once(session_dir):
         _sync_layer(mirror, core.global_layer())
         for project in _targets(session_dir, cfg):
             _sync_project(mirror, project)
+        mirror.flush()  # отложенная запись общего config.toml — до строк в чат, чтобы сбой записи дошёл
         text = lines.deliver(cfg, mirror.state)
         mirror.save()
         return text
