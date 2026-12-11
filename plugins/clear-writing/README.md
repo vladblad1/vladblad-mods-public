@@ -4,7 +4,7 @@
 
 Write messages, explain tables, hand work to a colleague and justify decisions in English or Russian. Use Claude Code or Codex on its own. No separate API key, background service or company glossary is required.
 
-**Version 0.1.9** · [Install](README.md#install) · [Try it](README.md#try-it)
+**Version 0.1.10** · [Install](README.md#install) · [Try it](README.md#try-it)
 
 ## A handoff in practice
 
@@ -55,9 +55,13 @@ Attach a file or select a source in the request. Switch with “Use only the att
 
 Simple edits use the main model. Handoffs, decisions, high-impact instructions and explicit review requests call for one independent response. That uses your current plan. Subscription costs have yet to be measured reliably.
 
-Claude Code uses a dedicated reader configured without file, shell or network tools. In Codex the plugin can start a short, restricted session through the installed app. This option is available on macOS with the app in /Applications. It accepts up to 64,000 bytes per request, including formatting. Larger requests get a warning and are never silently truncated. Only this reader option requires Python 3.9+ and an active ChatGPT sign-in with access to GPT-6.2 Sol. Regular editing works without Python. The app may ask for permission. No permanent service is installed. In a read-only session, with limited network access, or if the helper is unavailable before launch, the app can use its built-in reader where permitted. A failed check is never retried automatically.
+Claude Code uses a dedicated reader configured without file, shell or network tools. In Codex the plugin can start a short, restricted session through the installed app. This option is available on macOS with the app in /Applications. It accepts up to 64,000 bytes per request, including formatting. Larger requests get a warning and are never silently truncated. Only this reader option requires Python 3.9+ and an active ChatGPT sign-in with access to GPT-6.2 Sol. Regular editing works without Python. Codex may ask for permission to run the reader. If you decline, you get a draft without independent review. If the text exceeds the limit, select an excerpt and ask for a separate review of that excerpt. No permanent service is installed. In a read-only session, with limited network access, or if the helper is unavailable before launch, the app can use its built-in reader where permitted. A failed check is never retried automatically.
 
-Use only fictional or public material for independent review. Global instructions may still reach the reader. The plugin must not pass a private original. If it can check the logic on a fictional example, it must tell you the original was not independently checked. If the reader is unavailable, expect a draft with a warning.
+**You can review real internal messages.** Paste your draft and ask “Clear Writing, read this as my colleague. What would you do, by when, and what would you need to ask me?”
+
+The plugin gives a second reader in the same app the recipient-facing text with actual names, amounts, dates and links. It leaves out unrelated conversations and the author’s private notes. The reader does not open links. If the recipient needs figures from a table, include the relevant rows, headers and units.
+
+The app may add its own general instructions. Keep passwords and access keys out of the draft. The plugin reports when the reader was unavailable or saw only part of the text.
 
 ## Updates and removal
 

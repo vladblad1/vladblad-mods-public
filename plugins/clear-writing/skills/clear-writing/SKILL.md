@@ -3,7 +3,7 @@ name: clear-writing
 description: Clear Writing / Ясная речь. Draft or review messages, instructions, table captions, handoffs and decision requests. Письма, инструкции, подписи к таблицам, передача дел, обоснование выбора, независимая вычитка. Skip formula explanations, research, coding and calculation alone.
 ---
 
-# Clear Writing 0.1.9
+# Clear Writing 0.1.10
 
 Reassess each request. Stop for unrelated tasks. No reads, calls or carryover just because a previous turn used this skill.
 
@@ -19,6 +19,6 @@ Preserve names, currency, units, dates, conditions, exceptions and uncertainty. 
 
 For an incomplete purchase request, explicitly ask both what the item must do and which alternatives have been considered, even if prices are unknown. Ask about constraints, too. Do not draft a commitment to investigate.
 
-For explicit independent review, handoffs, decisions, policies or instructions affecting deadlines, obligations, money or irreversible actions, **read references/reader.md and execute its one-reader procedure before answering**, even when facts are missing. If unavailable, disclose that after any decisive question. Ordinary messages, captions and simple tips need no reader.
+For requests to read as the recipient or independently check a draft (including real internal messages), handoffs, decisions, policies or instructions affecting deadlines, obligations, money or irreversible actions, **read references/reader.md and execute its one-reader procedure before answering**, even when facts are missing. If unavailable, disclose that after any decisive question. Ordinary messages, captions and simple tips need no reader unless review is requested. Respect a request to skip independent review.
 
 Lead with the text or finding unless a decisive question comes first. Do not invent promises. Name unread portions and withhold any overall verdict if incomplete.

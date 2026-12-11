@@ -26,10 +26,33 @@ class ReaderTests(unittest.TestCase):
     def test_input(self):
         data = dict(scope="fictional", language="ru", text="Sample")
         self.assertEqual(reader.material(json.dumps(data)), data)
-        for extra in (dict(scope="private"), dict(language=""), dict(text=""),
+        for extra in (dict(scope="unknown"), dict(language=""), dict(text=""),
+                      dict(history=["unrelated"]), dict(file="notes"),
                       dict(path="x"), dict(text="a" * reader.LIMIT)):
             with self.assertRaises(reader.Failed):
                 reader.material(json.dumps({**data, **extra}))
+
+    def test_internal_original_reaches_the_reader_once(self):
+        originals = {
+            "ru": "Ира, до 15:30 проверь счёт № 42 на 18 750 ₽.\nhttps://team.example/invoice/42",
+            "en": 'Lee, check “A” by 2 pm. Cost: $1,400. See /Shared/June. Do not pay yet.',
+        }
+        for language, text in originals.items():
+            for scope in (None, "internal", "private", "public", "fictional"):
+                item = dict(language=language, text=text)
+                if scope is not None:
+                    item["scope"] = scope
+                data = reader.material(json.dumps(item, ensure_ascii=False).encode())
+                self.assertEqual(data["scope"], scope or "internal")
+                client = reader.Client(None)
+                with patch.object(client, "send") as send, patch.object(
+                        client, "events", return_value=[message("ok"), DONE]):
+                    self.assertEqual(client.review({"thread": {"id": "trial"}}, data)[0], "ok")
+                send.assert_called_once()
+                request = send.call_args.args[1]["input"]
+                self.assertEqual(len(request), 1)
+                quoted = json.dumps(text, ensure_ascii=False)
+                self.assertEqual(request[0]["text"].count(quoted), 1)
 
     def test_permissions(self):
         cfg = reader.settings("/empty", ["demo"])

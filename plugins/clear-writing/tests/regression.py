@@ -53,7 +53,12 @@ def test_reader_contract():
     assert "read-only sessions" in rules and "restricted network access" in rules
     assert "Do not probe or launch the helper" in rules
     assert "Both clients, before sending anything" in rules
-    assert "private" in rules and "fictional" in rules
+    assert "real internal messages" in rules and '"scope":"internal"' in rules
+    assert "Never substitute a fictional example" in rules and "chat history" in rules
+    assert "real internal messages" in agent and "real internal messages" in CHECK["SKILL"].read_text()
+    assert "Use only public or fictional" not in rules
+    for doc, phrase in (("README.md", "real internal messages"), ("README.ru.md", "реальные рабочие сообщения")):
+        assert phrase in (ROOT / doc).read_text()
     neutral = rules.split("## Neutral task")[1].lower()
     helper = (CHECK["SKILL"].parent / "scripts/reader.py").read_text().lower()
     for task in (agent.lower(), neutral, helper):

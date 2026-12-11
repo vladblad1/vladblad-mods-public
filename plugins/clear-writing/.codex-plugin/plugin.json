@@ -1,6 +1,6 @@
 {
   "name": "clear-writing",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "Clear Writing / Ясная речь. Draft or review messages, instructions, table captions, handoffs and decision requests. Письма, инструкции, подписи к таблицам, передача дел, обоснование выбора, независимая вычитка. Skip formula explanations, research, coding and calculation alone.",
   "skills": "./skills/",
   "interface": {

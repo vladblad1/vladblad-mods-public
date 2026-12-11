@@ -1,5 +1,10 @@
 # Clear Writing changes
 
+## 0.1.10 · Internal messages / Рабочая переписка
+
+- Review the actual message, handoff, purchase request or table excerpt in Claude Code and Codex. No fictional substitute or public-only restriction.
+- В Claude Code и Codex читатель проверяет сам рабочий текст. Можно сохранить имена, суммы, сроки, номера заказов и ссылки. Обезличивать сообщение не нужно.
+
 ## 0.1.9 · Installation and updates / Установка и обновления
 
 - Install from the Claude Code chat in one step. The version check now flags a local preview that may miss GitHub updates.

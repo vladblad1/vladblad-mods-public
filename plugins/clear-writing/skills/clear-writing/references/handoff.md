@@ -1,4 +1,4 @@
-# Clear Writing 0.1.9
+# Clear Writing 0.1.10
 
 ## Ready to Hand Off / Готово к передаче
 
