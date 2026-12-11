@@ -40,12 +40,21 @@ jobs:
           "$PY" --version
           "$PY" tools/test-codex-mirror.py
       - name: Поиск личного (R63)
+        # То же правило, что в испытании: один источник, адрес каталога разрешён только в трёх документах мода.
         run: |
-          if grep -rniE "vladblad|/Users/|life-os|lifeos|life_os|ceo-os|ceoos|нео\b|reminders|homebrew|memory_guard" plugins/codex-mirror \
-              | grep -vE 'plugin\.json:[0-9]+:\s*"(name": "vladblad1"|repository": "https://github\.com/vladblad1/vladblad-mods-public")'; then
-            echo "В моде найдены личные пути или слова" >&2
-            exit 1
-          fi
+          PY=$(command -v python3 || command -v python)
+          "$PY" - <<'PYEOF'
+          import importlib.util, sys, unittest
+          spec = importlib.util.spec_from_file_location("test_codex_mirror", "tools/test-codex-mirror.py")
+          module = importlib.util.module_from_spec(spec)
+          sys.modules["test_codex_mirror"] = module
+          spec.loader.exec_module(module)
+          suite = unittest.TestSuite([module.Package("test_no_personal_traces")])
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful():
+              print("В моде найдены личные пути или слова", file=sys.stderr)
+              sys.exit(1)
+          PYEOF
       - name: Нет служб системы
         run: |
           if grep -rnE "launchctl|schtasks|LaunchAgents" plugins/codex-mirror; then
