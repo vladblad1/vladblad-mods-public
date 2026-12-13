@@ -2,13 +2,13 @@
 
 **English** · [По-русски](README.ru.md) · [Release notes](CHANGELOG.md) · [Install](#install)
 
-**Claude Code and Codex** · 1.2.0 · Python 3.8+ available as `python3` · [MIT](../../LICENSE)
+**Claude Code and Codex** · 1.3.0 · Python 3.8+ available as `python3` · [MIT](../../LICENSE)
 
 Keep long tasks moving without repeatedly loading the same files. Token Economy remembers successful reads and helps restore your decisions and reply language when the app compresses the conversation.
 
 ## Example
 
-You ask an assistant to find an error in a report. After checking a formula, it tries to load the same report again.
+You ask an assistant to find an error in a short report. After checking a formula, it tries to load the same report again.
 
 | Without the plugin | With Token Economy |
 |---|---|
@@ -16,6 +16,24 @@ You ask an assistant to find an error in a report. After checking a formula, it 
 | You edit the report and ask for a new check. | The modification lets the assistant read it again. |
 
 This check covers Claude Code's `Read` tool and simple `cat file` commands in Codex. Other tools may bypass it. Read history expires after 30 minutes or at compaction.
+
+## Large files in Claude Code
+
+When a text file exceeds **24,000 characters**, the first whole-file `Read` stops with a hint. The assistant can search with `grep`, pass `offset` or `limit`, or repeat the exact request once. The retry belongs to the same agent and session and requires an unchanged file. After a successful read the usual duplicate check applies. Compaction clears pending retries.
+
+A request with [`allow_large: true`](https://code.claude.com/docs/en/tools-reference#read-tool-behavior) skips the size check (Claude Code 2.1.296+). The size check also skips images, PDFs, notebooks and unreadable files. The duplicate check and Claude Code’s own limits still apply.
+
+To change the threshold, set `READ_GUARD_MAX_CHARS` in the environment. Set it to `0` to turn off only the size check. In a one-week sample, 21 whole-file reads exceeded 24,000 characters. None exceeded 1,000 lines.
+
+### Optional limit for command output
+
+In Claude Code 2.1.261 or later, try adding `"bashOutputMaxChars": 8000` to your `settings.json`. The plugin leaves this setting alone. For successful Bash and PowerShell commands above the limit, Claude Code saves up to 64 MiB and sends the path and up to 2,000 preview characters. [Failures follow separate rules](https://code.claude.com/docs/en/tools-reference#output-limits). This [setting](https://code.claude.com/docs/en/settings-reference#bashoutputmaxchars) takes precedence over `BASH_MAX_OUTPUT_LENGTH`.
+
+In the same sample, 778 outputs over 8,000 characters accounted for 52% of Bash text. Only 55 exceeded 400 lines. The built-in limit keeps the file available for searches, so the plugin adds no [output rewrite](https://code.claude.com/docs/en/hooks#posttooluse-decision-control). Savings depend on how often the assistant opens the file.
+
+### Codex
+
+In Codex the duplicate check covers `cat` with one file and no options. It skips commands like `cat -n a` and `cat a b`. The plugin adds no file-size check or output changes there. Codex has its own [token budget for tool results](https://developers.openai.com/codex/config-reference/). Its [hooks](https://developers.openai.com/codex/hooks/) can deny a command before it runs or replace the result with feedback afterwards. They do not offer Claude Code’s `updatedToolOutput` field.
 
 ## Install
 
@@ -49,7 +67,7 @@ codex plugin marketplace add vladblad1/vladblad-mods-public
 codex plugin add token-economy@vladblad-mods-public
 ```
 
-For either method open `/hooks` in the Codex CLI. Review the Token Economy commands and trust only those you have checked. Skills are available before approval. Codex skips untrusted hooks and may ask again if definitions change.
+For either method open `/hooks` in the Codex CLI. Review the Token Economy commands and trust only those you have checked. Skills are available before approval. Codex skips untrusted hooks and requires another review when hook definitions or bundled scripts change.
 
 **Upgrading from setup.py.** First verify nine trusted plugin hooks from the new package's `codex/hooks.json`. Look for Installed plugin root in the Codex installation output. In that directory run `python3 setup.py --check`. If it lists only old Token Economy entries, run `python3 setup.py --remove`. Personal skills and notes stay in place. Skip this step on fresh installs.
 
@@ -76,7 +94,7 @@ The two complete skill files use **353 tokens, down from 532** in 1.1.0, a 34% r
 
 No knowledge base, extra subscription or API key is required. Local Python scripts process commands, paths and conversation excerpts. There is no plugin server. Restored notes enter the model's context.
 
-Use a dedicated writable notes directory, default `~/.session-notes` or `SESSION_NOTES_DIR`. The plugin can save up to six recent user messages of up to 600 characters each. Cleanup removes old note files after 14 days. Read metadata in `~/.claude/state/read-guard` expires after two days.
+Use a dedicated writable notes directory, default `~/.session-notes` or `SESSION_NOTES_DIR`. The plugin can save up to six recent user messages of up to 600 characters each. Cleanup removes old note files after 14 days. After a successful read, the plugin removes history files and empty retry markers in `~/.claude/state/read-guard` that have not changed for over two days.
 
 ## Uninstall
 

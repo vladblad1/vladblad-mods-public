@@ -112,10 +112,13 @@ def normalize_calls(name, data):
             words = shlex.split(command)
         except ValueError:
             words = []
-        # `cat файл` без подстановок — это чтение файла: его видит read-repeat-guard
-        if words and words[0] == "cat" and not re.search(r"[\n\r]", command.strip()) and all(not re.search(r"[$`|;&<>*?\n]", w) for w in words[1:]):
+        # Only a plain, single-file cat is equivalent to Read. A match on
+        # one operand must not suppress other files or a numbered listing.
+        if (len(words) == 2 and words[0] == "cat" and not words[1].startswith("-")
+                and not re.search(r"[\n\r]", command.strip())
+                and not re.search(r"[$`|;&<>*?\n]", words[1])):
             where = {"workdir": data["workdir"]} if data.get("workdir") else {}
-            calls += [("Read", {"file_path": p, **where}) for p in words[1:] if not p.startswith("-")]
+            calls.append(("Read", {"file_path": words[1], **where}))
         return calls
     return [(name or "", data if isinstance(data, dict) else {"input": data})]
 

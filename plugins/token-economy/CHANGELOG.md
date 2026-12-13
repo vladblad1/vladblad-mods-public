@@ -1,3 +1,14 @@
+# Token Economy 1.3.0
+
+[English setup](README.md#install) · [Установка](README.ru.md#установка)
+
+- **Claude Code.** Если текст длиннее 24 000 знаков, плагин предлагает прочитать часть или найти нужное место. Тот же помощник в том же сеансе может один раз повторить запрос, если файл не изменился. Порог задаёт `READ_GUARD_MAX_CHARS`, значение `0` отключает проверку размера. [Как настроить чтение и вывод команд](README.ru.md#большие-файлы-в-claude-code)
+- **Claude Code.** The first whole-file read above 24,000 characters now suggests a range or search. One exact retry passes for an unchanged file. Set `READ_GUARD_MAX_CHARS` to change the limit or `0` to disable it. [Read and shell output settings](README.md#large-files-in-claude-code)
+- **Claude Code и Codex.** При одновременном чтении двух файлов плагин теперь запоминает оба. Concurrent reads no longer overwrite each other’s history.
+- **Codex.** Проверка размера не действует. Проверка повторов теперь пропускает `cat` с параметрами или несколькими файлами. The duplicate check now skips `cat` with options or multiple files. После обновления [снова одобрите изменённые проверки](https://developers.openai.com/codex/hooks/#plugin-bundled-hooks). The size check is Claude-only. Review changed plugin hooks again after updating.
+
+---
+
 # Token Economy 1.2.0
 
 [English setup](README.md#install) · [Обновить вручную один раз](README.ru.md#установка)

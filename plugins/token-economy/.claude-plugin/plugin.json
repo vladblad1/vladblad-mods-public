@@ -1,6 +1,6 @@
 {
   "name": "token-economy",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Reduce repeated reads, oversized screenshots and endless shell loops. Keep context and reply language across compaction.",
   "author": {
     "name": "vladblad1"
