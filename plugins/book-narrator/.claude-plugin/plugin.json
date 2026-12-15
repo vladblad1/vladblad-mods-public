@@ -1,0 +1,10 @@
+{
+  "name": "book-narrator",
+  "version": "0.1.0",
+  "description": "Book Narrator / Озвучка книг. Plan Russian audiobooks from TXT or EPUB on macOS. Narration and verification require a local voice, Transcriber and a compatible scheduler.",
+  "author": {
+    "name": "vladblad1"
+  },
+  "repository": "https://github.com/vladblad1/vladblad-mods-public",
+  "license": "MIT"
+}

@@ -21,6 +21,11 @@
       "name": "codex-mirror",
       "source": "./plugins/codex-mirror",
       "description": "Mirror shared settings between Claude Code and Codex: rules, skills, slash commands, subagents and MCP servers. Works on macOS; Windows support is beta."
+    },
+    {
+      "name": "book-narrator",
+      "source": "./plugins/book-narrator",
+      "description": "Book Narrator / Озвучка книг. Plan Russian audiobooks from TXT or EPUB on macOS. Narration and verification require a local voice, Transcriber and a compatible scheduler."
     }
   ]
 }

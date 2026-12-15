@@ -1743,12 +1743,12 @@ class Package(unittest.TestCase):
         for plugins in (claude, codex):
             names = [row["name"] for row in plugins]
             self.assertEqual(names[0], "token-economy")
-            self.assertEqual(names[-1], "codex-mirror")
+            self.assertEqual(names[2], "codex-mirror")
             self.assertEqual(names.count("codex-mirror"), 1)
-        mine = claude[-1]
+        mine = claude[2]
         self.assertEqual(set(mine), set(claude[0]))
         self.assertEqual(mine["source"], "./plugins/codex-mirror")
-        mine = codex[-1]
+        mine = codex[2]
         self.assertEqual(set(mine), set(codex[0]))
         self.assertEqual(mine["source"], {"source": "local", "path": "./plugins/codex-mirror"})
         self.assertEqual(mine["policy"], codex[0]["policy"])

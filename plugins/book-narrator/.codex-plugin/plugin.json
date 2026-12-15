@@ -1,0 +1,11 @@
+{
+  "name": "book-narrator",
+  "version": "0.1.0",
+  "description": "Book Narrator / Озвучка книг. Plan Russian audiobooks from TXT or EPUB on macOS. Narration and verification require a local voice, Transcriber and a compatible scheduler.",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Book Narrator / Озвучка книг",
+    "shortDescription": "Prepare Russian audiobooks on a Mac. Local tools required for narration.",
+    "category": "Productivity"
+  }
+}
