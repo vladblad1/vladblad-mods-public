@@ -1,6 +1,6 @@
 # Book Narrator
 
-[По-русски](README.ru.md) · **0.1.0** · [Install](#install) · [Changes](CHANGELOG.md)
+[По-русски](README.ru.md) · **0.1.1** · [Install](#install) · [Changes](CHANGELOG.md)
 
 Prepare a Russian book on a Mac, check the order of its chapters and turn approved text into a chaptered M4B with your saved voice. Book Narrator never plays audio.
 
@@ -32,17 +32,14 @@ A file with two short sections headed “Глава 1” and “Глава 2” 
 
 ## Try the planner without a model
 
-In a new chat, ask the app to show the installed Book Narrator folder. In Terminal, type `cd `, drag that folder into the window and press Return. This fictional sample needs neither an account nor a voice.
+In a new chat, ask the app to show the installed Book Narrator folder. In Terminal, type `cd `, drag that folder into the window and press Return. Replace the example path with the full path to an existing local TXT or EPUB. Planning needs neither an account nor a voice.
 
 ```sh
-work=$(mktemp -d)
-printf 'Глава 1\nНа берегу шёл дождь.\nГлава 2\nУтром выглянуло солнце.\n' > "$work/sample.txt"
-python3 -I -B scripts/spoken-book-source.py "$work/sample.txt" --name sample
+python3 -I -B scripts/spoken-book-source.py "/absolute/path/to/source.txt" --name sample
 root="$HOME/Library/Caches/book-narrator/sample"
-python3 -I -B scripts/spoken-book-overnight.py --root "$root" --check
 ```
 
-The first Python command prints the folder, counts and warnings. The second reports missing prerequisites or returns plan and voice fingerprints. It never loads a model. Existing projects cannot be overwritten. Choose another name for another input.
+The planner prints the project folder, counts and warnings. Use another name for each new input. Existing projects cannot be overwritten.
 
 Review `render-plan.json` before rendering. Plain text uses one paragraph per line. Each nonempty XHTML document in EPUB reading order starts a section. Navigation, notes and hidden text may appear in the plan. Diagrams and complex layouts need manual review. Encrypted documents and custom DTDs are unsupported. English passages are retained and checked along with the Russian text. A mismatch can be a recognition error.
 
@@ -50,7 +47,13 @@ Review `render-plan.json` before rendering. Plain text uses one paragraph per li
 
 Connect your Apple silicon Mac to power. You need FFmpeg, FFprobe, macOS sandbox-exec, the two local Python environments and the external tools described in [the integration contract](integration.md). Use only a book and voice you have permission to use. Configure the three environment variables there before running the check.
 
-Copy each value from the successful check at the matching prompt in the same terminal.
+After setup, check the prerequisites, plan and voice without loading a model.
+
+```sh
+python3 -I -B scripts/spoken-book-overnight.py --root "$root" --check
+```
+
+If you see `Missing prerequisites`, configure the listed dependencies. Your plan is preserved. Copy each value from the successful check at the matching prompt in the same terminal.
 
 ```sh
 printf 'plan_hash > '
@@ -70,9 +73,35 @@ Run the same command to start a new eight-hour window. After reopening Terminal,
 
 If the scheduler requests priority for transcription, the controller yields and retries after a minute while the time window is open. It checks each portion against the source and assembles `production/book.m4b`. Review `production/audit-*.json` for possible omissions, repetitions and signal problems. A preview, when available, is named `production/first-chapters.m4b`. An export awaiting review still needs a human decision.
 
+## Save and verify one audiobook
+
+1. Review the audits and approve the completed book. Choose a permanent destination outside any repository. Book Narrator has no default destination or cloud account. The check rejects Music, Desktop, Downloads, iCloud Downloads, repositories, temporary system folders and `~/Library/Caches`. Never put output or helper files in Music.
+2. For local or mounted storage, check the full destination path before copying. Use an existing folder and an unused filename. The check creates nothing. If the file already exists, verify it with step 3 instead of creating a duplicate.
+
+   ```sh
+   python3 -I -B scripts/spoken-book-finish.py --root "$root" --check-destination "/absolute/path/to/the/final.m4b"
+   ```
+
+   If the check rejects the path, choose another folder. Once it passes, copy only `production/book.m4b` directly to that destination. Never overwrite a file, move the project or create a backup. Upload only with explicit permission. For Google Drive, confirm the account and folder, save one M4B in a folder named for the book and verify it on the server.
+3. Use the original project `root` and the absolute path to the saved `.m4b` file. It must be a regular file available locally or on a mounted drive. Use a direct path without links.
+
+   ```sh
+   python3 -I -B scripts/spoken-book-finish.py --root "$root" --delivered "/absolute/path/to/the/final.m4b"
+   ```
+
+   This read-only check compares the completed export with the plan and `production/book.json`. It reads the saved copy and compares its byte count and SHA-256 checksum with the export. The command cannot upload, download or confirm cloud sync. If a check fails or delivery is uncertain, keep all files. If only a web copy is available, keep the project until the saved file can be verified on a mounted drive.
+
+   Use Downloads only for a temporary transfer copy you explicitly request. The command leaves Downloads untouched. Remove only that exact copy after you confirm the transfer and independently verify the permanent file still matches.
+
+   The `reviews` field counts flagged portions. Review each corresponding `production/audit-*.json` report and keep the project while any concerns remain.
+
+4. After confirming delivery, stop the job. If you want to remove its working files, repeat the command with `--remove-work`. If you accepted flagged portions, also supply their exact count. For example, use `--reviewed 2` for two accepted portions. It rechecks the files and removes only recognized project files. It refuses cleanup if the project is busy or contains unknown files or links. Never delete the project by hand or recursively.
+
 ## Data, updates and removal
 
-Scripts share a 2 GiB working cache. New work pauses at 1.5 GiB. Installed models and any storage an external tool maintains elsewhere are separate. With the controller stopped, move completed projects out of `~/Library/Caches/book-narrator/` to free space. If the active book alone exceeds the limit, preserve it and plan smaller volumes. The cache contains book text, audio and short comparison excerpts. Save the final file outside the cache before removing a project. The plugin does not delete existing jobs, install a service or download models. Check the privacy and cost of the host app and your own tools. The plugin itself has no paid API calls.
+Keep all intermediate files in `~/Library/Caches/book-narrator/SLUG/`, where `SLUG` is the project name. Leave no helper scripts behind. Keep the original EPUB or TXT, saved voice WAV, voice transcript, models and other books untouched.
+
+Scripts share a 2 GiB working cache. New work pauses at 1.5 GiB. Installed models and any storage an external tool maintains elsewhere are separate. If the active book alone exceeds the limit, preserve it and plan smaller volumes. The cache contains book text, audio and short comparison excerpts. The plugin does not install a service or download models. Check the privacy and cost of the host app and your own tools. The plugin itself has no paid API calls.
 
 Refresh the GitHub marketplace and update the plugin in your client. Claude Code offers optional auto-update for the whole marketplace. For Codex, check the installed version after refreshing. Local folder installations do not follow GitHub. Disable duplicate older copies before switching. To revert, disable this version and select a trusted earlier copy if available. Removal through the plugin manager leaves your projects, voice profiles and models intact. To disconnect the external tools, unset the three environment variables.
 

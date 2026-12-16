@@ -1,6 +1,7 @@
 """Shared logical-byte limit. Only the controller writes files, via bounded atomic writes."""
 import fcntl
 import os
+import re
 import stat
 import tempfile
 import threading
@@ -11,6 +12,15 @@ STOP = 1536*MIB
 LIMIT = 2048*MIB
 RAW_LIMIT = 256*MIB
 TEXT_LIMIT = 10*MIB
+
+
+def project_root(path, cache):
+    """Only resume a direct child created by the planner. Never follow redirects."""
+    root = Path(path).absolute()
+    if (root.parent != cache or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', root.name)
+            or root.resolve(strict=True) != root or not root.is_dir()):
+        raise ValueError('Expected a project inside the original book cache without symlinks')
+    return root
 
 
 def inventory(*roots):
@@ -48,6 +58,8 @@ class Budget:
     def __enter__(self):
         if self._fd is not None:
             raise RuntimeError('Already locked')
+        if self.cache.resolve(strict=True) != self.cache.absolute():
+            raise ValueError('Redirected cache')
         fd = os.open(self.cache, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -66,6 +78,9 @@ class Budget:
     def check(self, maximum, *, raw=0, text=0, finishing=False):
         if self._fd is None:
             raise RuntimeError('No lease')
+        if (self.cache.resolve(strict=True) != self.cache.absolute()
+                or not os.path.samestat(os.fstat(self._fd), self.cache.stat())):
+            raise ValueError('Book cache changed while locked')
         if any(type(n) is not int or n < 0 for n in (maximum, raw, text)):
             raise ValueError('Missing bound')
         size, pcm, logs = inventory(*self.roots)

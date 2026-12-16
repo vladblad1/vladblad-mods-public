@@ -14,7 +14,7 @@ class BudgetTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.p = Path(tmp.name)
+        self.p = Path(tmp.name).resolve()
         self.other = self.p/'models'
         self.other.mkdir()
         self.root = self.p/'book'
@@ -77,6 +77,15 @@ class BudgetTest(unittest.TestCase):
         (self.root/'link').symlink_to(self.other)
         with self.assertRaises(ValueError), b.Budget(self.root):
             self.fail()
+
+    def test_redirected_parent_cannot_write_to_downloads(self):
+        downloads = self.p/'Downloads'
+        (downloads/'job').mkdir(parents=True)
+        (self.p/'cache').symlink_to(downloads, target_is_directory=True)
+        redirected = self.p/'cache/job'
+        with self.assertRaises(ValueError), b.Budget(redirected) as budget:
+            budget.write(redirected/'clip.flac', b'test')
+        self.assertEqual(list((downloads/'job').iterdir()), [])
 
     def test_raw_and_logs(self):
         with mock.patch.object(b, 'RAW_LIMIT', 4), mock.patch.object(b, 'TEXT_LIMIT', 4), b.Budget(self.root) as budget:

@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('budget', HERE/'spoken-book-budget.py')
 disk = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(disk)
-CACHE = Path.home()/'Library/Caches/book-narrator'
+CACHE = Path.home().resolve()/'Library/Caches/book-narrator'
 PROFILE = '(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (literal "/dev/null"))'
 MAX_OUTPUT = 32*disk.MIB
 MAX_JOB = 64*1024
@@ -146,10 +146,8 @@ def read_portion(payload, frames):
 
 def run(root, models, only, *, voice_hash, guard, lease, timeout=None, progress=None, count=()):
     validate_reference(voice_hash)
-    root = root.resolve(strict=True)
+    root = disk.project_root(root, CACHE)
     models = models.resolve(strict=True)
-    if not root.is_relative_to(CACHE.resolve()) or root == CACHE.resolve():
-        raise ValueError('Use a dedicated subdirectory inside the book cache')
     extra = [] if models.is_relative_to(CACHE.resolve()) else [models]
     with disk.Budget(CACHE,*extra,*count) as budget:
         prod = root/'production'

@@ -16,7 +16,7 @@ import sys
 import time
 
 HERE = Path(__file__).resolve().parent
-CACHE = Path.home()/'Library/Caches/book-narrator'
+CACHE = Path.home().resolve()/'Library/Caches/book-narrator'
 SAM = runpy.run_path(str(HERE/'spoken-book-samples.py'))
 CHECK = runpy.run_path(str(HERE/'spoken-book-audit.py'))
 Budget = SAM['disk'].Budget
@@ -62,12 +62,11 @@ class Pause(Exception):
 class Book:
     def __init__(self, args):
         self.args = args
-        self.root = args.root.resolve(strict=True)
+        self.root = SAM['disk'].project_root(args.root, CACHE)
         self.prod = self.root/'production'
         self.plan = self.root/'render-plan.json'
         self.state = self.root/'service-state.json'
-        if (not self.root.is_relative_to(CACHE.resolve()) or self.root == CACHE.resolve()
-                or self.prod.is_symlink() or not self.prod.is_dir() or self.plan.is_symlink()):
+        if self.prod.is_symlink() or not self.prod.is_dir() or self.plan.is_symlink():
             raise ValueError('Unsafe book folder')
         self.count = [p for p in args.count if p.exists()]
         self.chapters = read(self.plan)['chapters']

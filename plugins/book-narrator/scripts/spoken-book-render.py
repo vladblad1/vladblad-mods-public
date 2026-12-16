@@ -17,12 +17,13 @@ import time
 
 def assemble(args):
     """Mux approved FLACs once, without letting the encoder write anywhere else."""
-    cache = Path.home()/'Library/Caches/book-narrator'
-    prod = args.out.resolve(strict=True)
-    if (not prod.is_relative_to(cache.resolve()) or prod.name != 'production'
-            or args.plan.resolve(strict=True) != prod.parent/'render-plan.json'):
-        raise ValueError('Expected production and render-plan.json inside the book cache')
     disk = runpy.run_path(str(Path(__file__).with_name('spoken-book-budget.py')))
+    cache = Path.home().resolve()/'Library/Caches/book-narrator'
+    root = disk['project_root'](args.out.parent, cache)
+    prod = root/'production'
+    if (args.out.absolute() != prod or prod.is_symlink() or not prod.is_dir()
+            or args.plan.is_symlink() or args.plan.absolute() != root/'render-plan.json'):
+        raise ValueError('Expected production and render-plan.json inside the book cache')
     models = args.models.resolve(strict=True)
     extra = [] if models.is_relative_to(cache.resolve()) else [models]
     prefix = getattr(args, 'prefix', None)

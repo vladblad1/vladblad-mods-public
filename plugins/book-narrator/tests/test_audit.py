@@ -17,18 +17,26 @@ spec.loader.exec_module(audit)
 
 
 class AuditTest(unittest.TestCase):
+    def test_no_external_scratch_directory(self):
+        desktop = Path.home()/'Desktop'
+        self.root.rename(desktop)
+        with patch.object(audit, '_inspect') as inspect:
+            self.assertEqual(audit.audit(desktop, 1)['status'], 'failed')
+            inspect.assert_not_called()
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name).resolve()
+        home = Path(temp.name).resolve()
+        self.root = home/'Library/Caches/book-narrator/sample'
         self.prod = self.root / 'production'
-        self.prod.mkdir()
+        self.prod.mkdir(parents=True)
         self.audio = self.prod / 'clip-02.flac'
         self.receipt = self.audio.with_suffix('.json')
         self.plan = self.root / 'render-plan.json'
         self.cli = self.root / 'transcribe.py'
         self.cli.touch()
-        settings = patch.dict(os.environ, {'BOOK_NARRATOR_TRANSCRIBER': str(self.cli)})
+        settings = patch.dict(os.environ, {'HOME': str(home), 'BOOK_NARRATOR_TRANSCRIBER': str(self.cli)})
         settings.start()
         self.addCleanup(settings.stop)
         self.parts = ['Ти́хо шёл первый снег.', 'Во дворе играли дети.']

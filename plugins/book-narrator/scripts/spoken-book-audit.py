@@ -16,6 +16,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 FINISH = runpy.run_path(str(HERE / 'spoken-book-finish.py'))
+project_root = runpy.run_path(str(HERE / 'spoken-book-budget.py'))['project_root']
 AUDIO_PYTHON = Path.home() / 'Library/Application Support/VoiceStudio/runtime/project/.venv/bin/python'
 RATE = 24000
 LARGE = 8
@@ -152,7 +153,7 @@ def audit(root: Path, index: int) -> dict:
     try:
         if type(index) is not int or index < 0:
             raise ValueError('Expected a nonnegative clip index')
-        root = Path(root).resolve(strict=True)
+        root = project_root(root, Path.home().resolve()/'Library/Caches/book-narrator')
         audio, spans, info = _receipt(root, index)
         report.update(sha256=info['sha256'], key=info['key'])
         stage = 'signal'

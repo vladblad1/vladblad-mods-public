@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -65,6 +66,19 @@ class NightTest(unittest.TestCase):
         self.assertEqual([night.preview_end(self.chapters, i) for i in range(4)], [0,0,0,3])
         chapters = self.chapters + [dict(title=f'Глава {n}') for n in range(3, 11)]
         self.assertEqual(night.preview_end(chapters, len(chapters)), 5)
+
+    def test_resume_cannot_redirect_work_into_music(self):
+        home = self.cache/'home'
+        library = home/'Library'
+        library.mkdir(parents=True)
+        (library/'Caches').symlink_to(home/'Music', target_is_directory=True)
+        redirected = library/'Caches/book-narrator'
+        (home/'Music/book-narrator').mkdir(parents=True)
+        self.root.rename(redirected/'book')
+        self.book.args.root = redirected/'book'
+        with patch.object(night, 'CACHE', redirected), self.assertRaises(ValueError):
+            night.Book(self.book.args).status('running')
+        self.assertFalse((home/'Music/book-narrator/book/service-state.json').exists())
 
     def test_retry_failed_preview_while_keeping_narration(self):
         self.book.chapters += [dict(self.chapters[0], title='Источники')]
@@ -157,19 +171,24 @@ class NightTest(unittest.TestCase):
                               continuation=i not in heads))
         self.plan.write_text(json.dumps(dict(title='Проверка', samples=False, chapters=clips)))
         self.book.args.plan_hash = night.digest(self.plan)
+        self.book.bind()
         for i, clip in enumerate(clips, 1):
             path = self.prod/f'clip-{i:02d}.flac'
             path.write_bytes(raw)
             key = hashlib.sha256(night.SAM['encode'](clip)).hexdigest()
             path.with_suffix('.json').write_text(json.dumps(dict(
-                sha256=night.digest(path), offsets=[6000], key=key, seconds=1)))
+                sha256=night.digest(path), offsets=[6000], key=key, seconds=1,
+                voice_hash=self.book.args.voice_hash)))
+            (self.prod/f'audit-{i:02d}.json').write_text(json.dumps(dict(
+                sha256=night.digest(path), key=key, status='ok')))
         # The renderer resolves its own cache relative to HOME in a separate process.
         fake_home = self.cache/'home'
         nested = fake_home/'Library/Caches/book-narrator'
         nested.mkdir(parents=True)
         self.root.rename(nested/'book')
         self.book.args.root = nested/'book'
-        book = night.Book(self.book.args)
+        with patch.object(night, 'CACHE', nested):
+            book = night.Book(self.book.args)
         self.assertEqual(night.preview_end(book.chapters, book.total), 12)
         with patch.dict(os.environ, HOME=str(fake_home)):
             for length, name, sections in ((12, 'first-chapters', 6), (None, 'book', 8)):
@@ -183,6 +202,19 @@ class NightTest(unittest.TestCase):
                     book.assemble(length)
                     encoder.assert_not_called()
         self.assertEqual(night.read(book.state)['status'], 'awaiting-agent-review')
+        # Hand off the actual encoder output. The preview, 16 FLACs and all
+        # receipts must disappear together, while the external M4B survives.
+        destination = fake_home/'Books'/'complete.m4b'
+        destination.parent.mkdir()
+        tool = [sys.executable, '-I', '-B', str(night.HERE/'spoken-book-finish.py'),
+                '--root', str(book.root)]
+        env = dict(os.environ, HOME=str(fake_home))
+        subprocess.check_output(tool+['--check-destination', str(destination)], env=env)
+        destination.write_bytes(audio.read_bytes())
+        result = subprocess.check_output(tool+['--delivered', str(destination), '--remove-work'], env=env)
+        self.assertTrue(json.loads(result)['removed'])
+        self.assertFalse(book.root.exists())
+        self.assertEqual(night.digest(destination), receipt['sha256'])
 
     def test_yield_to_transcription_is_not_a_failed_clip(self):
         lease = Mock()
