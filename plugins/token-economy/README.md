@@ -2,7 +2,7 @@
 
 **English** · [По-русски](README.ru.md) · [Release notes](CHANGELOG.md) · [Install](#install)
 
-**Claude Code and Codex** · 1.3.0 · Python 3.8+ available as `python3` · [MIT](../../LICENSE)
+**Claude Code and Codex** · 1.4.0 · Python 3.8+ available as `python3` · [MIT](../../LICENSE)
 
 Keep long tasks moving without repeatedly loading the same files. Token Economy remembers successful reads and helps restore your decisions and reply language when the app compresses the conversation.
 
@@ -35,6 +35,16 @@ In the same sample, 778 outputs over 8,000 characters accounted for 52% of Bash 
 
 In Codex the duplicate check covers `cat` with one file and no options. It skips commands like `cat -n a` and `cat a b`. The plugin adds no file-size check or output changes there. Codex has its own [token budget for tool results](https://developers.openai.com/codex/config-reference/). Its [hooks](https://developers.openai.com/codex/hooks/) can deny a command before it runs or replace the result with feedback afterwards. They do not offer Claude Code’s `updatedToolOutput` field.
 
+## On-demand cache audit
+
+Ask “Compare token use before and after this change using these two logs.” Provide the files and the time range. The `cache-audit` skill runs in either client only on request.
+
+- `usage` totals cached input and flags zero reads less than five minutes apart, including those following recorded compaction.
+- `prefix` measures the exact shared start of two UTF-8 requests in characters and bytes.
+- `compare` reports before and after totals and changes per request. Match tasks, model and output quality before attributing savings.
+
+The script reads explicit local files and returns counts without prompt content. Cache share alone cannot measure subscription savings. Missing usage is reported. [Commands and input formats](skills/cache-audit/SKILL.md)
+
 ## Install
 
 **Paste one request into your app.** If you use both apps, do this once in each. A ZIP download cannot track GitHub updates.
@@ -42,7 +52,7 @@ In Codex the duplicate check covers `cat` with one file and no options. It skips
 ### Claude Code
 
 ```text
-Install or update token-economy@vladblad-mods-public for my Claude Code user from the unpinned GitHub marketplace vladblad1/vladblad-mods-public. Verify the source and enable automatic updates for this marketplace. Check the version, two skills and nine hooks. Leave permissions unchanged.
+Install or update token-economy@vladblad-mods-public for my Claude Code user from the unpinned GitHub marketplace vladblad1/vladblad-mods-public. Verify the source and enable automatic updates for this marketplace. Check the version, three skills and nine hooks. Leave permissions unchanged.
 ```
 
 Alternatively run these commands one at a time. Skip the first for an existing marketplace. For an installed plugin choose Update in `/plugin` instead of the second command.
@@ -57,7 +67,7 @@ In `/plugin`, choose **Marketplaces → vladblad-mods-public → Enable auto-upd
 ### Codex
 
 ```text
-Install or update token-economy@vladblad-mods-public in Codex from the unpinned GitHub marketplace vladblad1/vladblad-mods-public. Verify the source. Show me the nine plugin hooks for review. If I used setup.py before, retire only Token Economy's old registrations after I trust the native hooks, by running python3 setup.py --check in the newly installed directory, then python3 setup.py --remove only if the preview lists solely legacy Token Economy items. Verify two skills and no duplicate hooks.
+Install or update token-economy@vladblad-mods-public in Codex from the unpinned GitHub marketplace vladblad1/vladblad-mods-public. Verify the source. Show me the nine plugin hooks for review. If I used setup.py before, retire only Token Economy's old registrations after I trust the native hooks, by running python3 setup.py --check in the newly installed directory, then python3 setup.py --remove only if the preview lists solely legacy Token Economy items. Verify three skills and no duplicate hooks.
 ```
 
 Alternatively run these in a terminal. Skip the first command if this Git source is already configured.
@@ -75,7 +85,7 @@ Before removal, verify that the new loop check runs and that the notes directory
 
 ## Verify
 
-Start a new chat. Look for `token-saving` and `subagent-models`. Ask for two identical reads of a small unchanged file. If the assistant actually attempts both reads with a supported tool, the second should be blocked. Reusing the first result without a second attempt does not exercise the guard.
+Start a new chat. Look for `token-saving`, `cache-audit` and `subagent-models`. Ask for two identical reads of a small unchanged file. If the assistant actually attempts both reads with a supported tool, the second should be blocked. Reusing the first result without a second attempt does not exercise the guard.
 
 ## Update
 
@@ -88,7 +98,7 @@ Compare the installed version with the [changelog](CHANGELOG.md). Both apps need
 
 The plugin also catches some unbounded shell loops and oversized screenshots in supported tools. It helps preserve task decisions before compaction and restores language guidance afterwards. The app controls when compaction runs.
 
-The two complete skill files use **353 tokens, down from 532** in 1.1.0, a 34% reduction when both load. Notes and reminders also consume context. Total savings vary by task. [Measurement details](CHANGELOG.md)
+The two original skill files in version 1.2.0 used **353 tokens, down from 532** in 1.1.0, a 34% reduction when both load. Notes and reminders also consume context. Total savings vary by task. [Measurement details](CHANGELOG.md)
 
 ## Data and permissions
 

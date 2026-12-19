@@ -1,3 +1,8 @@
+# Token Economy 1.4.0
+
+- Claude Code and Codex now offer `cache-audit` on request. Check local usage, compare request prefixes and measure before and after. The nine existing hooks are unchanged.
+- В Claude Code и Codex появился навык `cache-audit`. Он сравнивает начало запросов и расход токенов по журналам. Все девять автоматических проверок работают по прежним правилам.
+
 # Token Economy 1.3.0
 
 [English setup](README.md#install) · [Установка](README.ru.md#установка)
