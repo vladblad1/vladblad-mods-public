@@ -1,0 +1,8 @@
+# How to derive a schedule
+
+Always refresh the currently effective guidance for the person's jurisdiction. A program may list services for the population while clinical guidance narrows or changes a person's options. State any disagreement, benefits, downsides and uncertainty. Check timing after the last adequate method and result, a change of risk, and every age boundary. If sources cannot be verified, keep timing provisional. Do not use language or IP to assume jurisdiction.
+
+Worked examples for regression testing, not standing orders:
+- In the cited edition of [Russian order 404н, appendix 2](https://org.gnicpm.ru/wp-content/uploads/2025/02/prikaz-minzdrava-rossii-ot-27_04_2021-n-404n-1.pdf), the population program uses a stool immunochemical test every two years at 40–64, then yearly at 65–75. A fictional person tested at 64 needs reassessment at 65, not an automatic jump to 66. Recheck eligibility and the active edition.
+- [USPSTF colorectal screening](https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/colorectal-cancer-screening) addresses asymptomatic adults at average risk. Annual FIT and colonoscopy every ten years are among alternative US strategies for eligible people. Do not count both as simultaneous missing tasks. A symptom, abnormal test or relevant high-risk history changes the question.
+- For other topics start with the official local public-health authority. US examples include [USPSTF preventive services](https://www.uspreventiveservicestaskforce.org/uspstf/recommendation-topics/uspstf-a-and-b-recommendations). Never reuse the above intervals for a different test or country.

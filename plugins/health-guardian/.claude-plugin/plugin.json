@@ -1,0 +1,10 @@
+{
+  "name": "health-guardian",
+  "version": "0.1.1",
+  "description": "Health Guardian / Хранитель здоровья. Review preventive care, lab reports, family history, ongoing health issues and medical evidence.",
+  "author": {
+    "name": "vladblad1"
+  },
+  "repository": "https://github.com/vladblad1/vladblad-mods-public",
+  "license": "SEE LICENSE IN LICENSE"
+}

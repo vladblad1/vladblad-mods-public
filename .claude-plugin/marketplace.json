@@ -26,6 +26,11 @@
       "name": "book-narrator",
       "source": "./plugins/book-narrator",
       "description": "Book Narrator / Озвучка книг. Plan Russian audiobooks from TXT or EPUB on macOS. Narration and verification require a local voice, Transcriber and a compatible scheduler."
+    },
+    {
+      "name": "health-guardian",
+      "source": "./plugins/health-guardian",
+      "description": "Health Guardian / Хранитель здоровья. Review preventive care, lab reports, family history, ongoing health issues and medical evidence."
     }
   ]
 }

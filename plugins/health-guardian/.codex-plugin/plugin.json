@@ -1,0 +1,15 @@
+{
+  "name": "health-guardian",
+  "version": "0.1.1",
+  "description": "Health Guardian / Хранитель здоровья. Review preventive care, lab reports, family history, ongoing health issues and medical evidence.",
+  "skills": "./skills/",
+  "author": {
+    "name": "vladblad1"
+  },
+  "repository": "https://github.com/vladblad1/vladblad-mods-public",
+  "license": "SEE LICENSE IN LICENSE",
+  "interface": {
+    "displayName": "Health Guardian",
+    "shortDescription": "Organize checkups, lab reports and follow-up in a private record."
+  }
+}

@@ -1,6 +1,6 @@
 # Vlad Blad Mods
 
-[По-русски](#на-русском) · [GitHub releases](https://github.com/vladblad1/vladblad-mods-public/releases) · [MIT](LICENSE)
+[По-русски](#на-русском) · [GitHub releases](https://github.com/vladblad1/vladblad-mods-public/releases) · [MIT](LICENSE) · [Health Guardian terms](plugins/health-guardian/LICENSE)
 
 Plugins for **Claude Code** and **Codex**. Choose a plugin and copy the installation request for your app. Both apps can follow this repository directly.
 
@@ -10,10 +10,11 @@ Plugins for **Claude Code** and **Codex**. Choose a plugin and copy the installa
 | [**Clear Writing**](plugins/clear-writing/README.md) | Write clear instructions, explain tables and hand off work in English or Russian. | [Install](plugins/clear-writing/README.md#install) · [Changes](plugins/clear-writing/CHANGELOG.md) |
 | [**Claude ↔ Codex Mirror**](plugins/codex-mirror/) | Keeps rules, skills, slash commands, subagents and MCP servers equal in Claude Code and Codex. macOS; Windows is beta. | [Install](plugins/codex-mirror/README.md#install) · [Changes](plugins/codex-mirror/CHANGELOG.md) |
 | [**Book Narrator**](plugins/book-narrator/) | Prepares Russian TXT and EPUB books on macOS. Audiobook production requires a local voice, Transcriber and a scheduler. | [Install](plugins/book-narrator/README.md#install) · [Changes](plugins/book-narrator/CHANGELOG.md) |
+| [**Health Guardian**](plugins/health-guardian/) | Review checkups, lab reports, inherited risks and ongoing health issues. | [Install](plugins/health-guardian/README.md#install) · [Changes](plugins/health-guardian/CHANGELOG.md) |
 
 ## На русском
 
-Выберите плагин и скопируйте в чат своей программы одну просьбу об установке. Для обновлений достаточно подключить этот каталог с GitHub.
+Выберите плагин и скопируйте в чат своей программы одну просьбу об установке. Для обновлений подключите каталог с GitHub. В Claude Code включите автообновление каталога.
 
 | Плагин | Что делает | Инструкция |
 |---|---|---|
@@ -21,3 +22,4 @@ Plugins for **Claude Code** and **Codex**. Choose a plugin and copy the installa
 | [**Ясная речь**](plugins/clear-writing/README.ru.md) | Помогает написать инструкцию, пояснить таблицу, передать дела или обосновать покупку. | [Установить](plugins/clear-writing/README.ru.md#установка) · [Что изменилось](plugins/clear-writing/CHANGELOG.md) |
 | [**Claude ↔ Codex Mirror**](plugins/codex-mirror/README.ru.md) | Держит одинаковыми правила, навыки, слэш-команды, помощников и подключения MCP в Claude Code и Codex. macOS; на Windows — бета. | [Установить](plugins/codex-mirror/README.ru.md#установка) · [Что изменилось](plugins/codex-mirror/CHANGELOG.md) |
 | [**Озвучка книг**](plugins/book-narrator/README.ru.md) | Готовит текст из TXT и EPUB для озвучки на Mac. Для сборки аудиокниги нужны голос, Transcriber и планировщик. | [Установить](plugins/book-narrator/README.ru.md#установка) · [Что изменилось](plugins/book-narrator/CHANGELOG.md) |
+| [**Health Guardian · Хранитель здоровья**](plugins/health-guardian/README.ru.md) | Помогает планировать обследования, разбирать анализы и следить за восстановлением. | [Установить](plugins/health-guardian/README.ru.md#установка) · [Что изменилось](plugins/health-guardian/CHANGELOG.md) |
