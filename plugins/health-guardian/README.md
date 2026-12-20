@@ -2,7 +2,7 @@
 
 **[По-русски](README.ru.md)** · [Install](#install) · [Changes](CHANGELOG.md) · [Personal use](LICENSE)
 
-**Claude Code or Codex · 0.1.1** · One client with model access is enough.
+**Claude Code or Codex · 0.1.2** · One client with model access is enough.
 
 Organize checkups, review lab reports, assess inherited risk and follow a health issue until the agreed outcome. Ask a single question or keep a private journal on your computer.
 

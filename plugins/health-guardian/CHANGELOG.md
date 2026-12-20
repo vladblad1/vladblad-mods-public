@@ -1,5 +1,9 @@
 # Health Guardian
 
+## 0.1.2
+
+Shared health workflows updated after privacy and regression checks.
+
 ## 0.1.1 · 2026-12-19
 
 First GitHub edition for Claude Code and Codex. Both clients can follow the shared marketplace on the default branch. Claude Code needs a one-time marketplace auto-update opt-in. New journals refuse locations inside Git working trees. Existing external records keep their format.
