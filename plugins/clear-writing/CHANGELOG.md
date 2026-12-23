@@ -1,5 +1,10 @@
 # Clear Writing changes
 
+## 0.1.13 · Full translation every time / Полный перевод каждый раз
+
+- A draft in another language always comes with a complete translation into your language, even when it is shown again after a small edit. You do not need to scroll back to an earlier message.
+- Под черновиком на другом языке всегда стоит полный перевод на ваш язык. Он есть и при повторном показе после мелкой правки. Искать прежний перевод выше в переписке не нужно.
+
 ## 0.1.12 · Task-specific guides / Справки по задаче
 
 - Load purchase, stock and handoff checks only when needed. A combined request uses all relevant guides. Load sample edits and chat replies only on request.

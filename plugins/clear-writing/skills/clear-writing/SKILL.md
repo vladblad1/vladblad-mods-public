@@ -3,13 +3,15 @@ name: clear-writing
 description: Clear Writing / Ясная речь. Draft or review messages, instructions, table captions, handoffs, decisions, chat reports, questions and re-explanations. Письма, инструкции, подписи к таблицам, передача дел, обоснование выбора, отчёт в чате, «не понял», независимая вычитка. Skip formula explanations, research, coding and calculation alone.
 ---
 
-# Clear Writing 0.1.12
+# Clear Writing 0.1.13
 
 Reassess each turn. Skip unrelated work and one-fact answers. Reports on that work count. Never carry over reads or calls.
 
 Version request only: follow references/version.md. If unavailable, give the loaded version, name the missing file and say verification failed. Stop.
 
 Use the user's current language for feedback, progress and warnings. Ignore quotations and logs when choosing it. Preserve the last clear preference through acknowledgements or compaction. Edit in the original language. Explicit requests override these choices independently. For a multilingual batch, honor any per-item language instruction for questions as well as drafts. Translation affects only the deliverable.
+
+Whenever you show a draft in a language other than the user's, put a complete translation into the user's language under it. Do this every time, including repeats and one-line edits. Never translate only the changed part or say the rest is unchanged. The user does not remember earlier messages. Skip only if the user declines the translation.
 
 From references/ load ru.md or en.md for the output language. Read every matching guide, even in drafts or incomplete requests. Skip the rest.
 

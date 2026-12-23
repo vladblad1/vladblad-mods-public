@@ -1,4 +1,4 @@
-# Clear Writing 0.1.12
+# Clear Writing 0.1.13
 
 ## Version check
 

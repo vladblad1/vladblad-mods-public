@@ -4,7 +4,7 @@
 
 Write messages, explain tables, hand work to a colleague and justify decisions in English or Russian. Use Claude Code or Codex on its own. No separate API key, background service or company glossary is required.
 
-**Version 0.1.12** · [Install](README.md#install) · [Try it](README.md#try-it)
+**Version 0.1.13** · [Install](README.md#install) · [Try it](README.md#try-it)
 
 ## A handoff in practice
 
