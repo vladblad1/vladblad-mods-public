@@ -32,7 +32,7 @@ def check_catalogs():
             raise ValueError(f"{client}: plugin name mismatch")
 
 
-RESOURCES = {"ru", "en", "instruction", "table", "handoff", "decision", "reader", "version"}
+RESOURCES = {"ru", "ru-examples", "en", "en-examples", "instruction", "table", "handoff", "decision", "purchase", "stock", "reply", "reply-examples", "reader", "version"}
 REFS = SKILL.parent / "references"
 MANIFESTS = [ROOT / f".{client}-plugin/plugin.json" for client in ("claude", "codex")]
 

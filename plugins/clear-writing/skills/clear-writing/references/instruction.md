@@ -1,4 +1,4 @@
-# Clear Writing 0.1.10
+# Clear Writing 0.1.12
 
 ## Instructions and policies
 

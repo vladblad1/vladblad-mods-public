@@ -1,5 +1,16 @@
 # Clear Writing changes
 
+## 0.1.12 · Task-specific guides / Справки по задаче
+
+- Load purchase, stock and handoff checks only when needed. A combined request uses all relevant guides. Load sample edits and chat replies only on request.
+- Правила закупки, проверки остатков и передачи дел открываются по задаче. Если в просьбе несколько задач, плагин читает все нужные разделы. Примеры правок и ответов в чате открываются по просьбе.
+
+## 0.1.11 · Chat replies / Ответы в чате
+
+- Add rules for the assistant's own chat replies. The first and last lines say what happened and what you need to do. Length depends on what you must decide. Long tasks restate progress. After a second misunderstanding the reply starts over from a concrete example.
+- Добавлены правила для ответов самой программы в чате. Из первой и последней строки ясно, что случилось и что делать вам. Длина зависит от того, сколько вам нужно решить. В долгой работе ответ напоминает, что уже готово. Если вы дважды не поняли одно и то же, объяснение начинается заново, с примера.
+- Ideas adapted from [i-have-adhd](https://github.com/ayghri/i-have-adhd) and [i-really-have-adhd](https://github.com/alexh/i-really-have-adhd). The wording is our own. / Идеи взяты из этих двух навыков, формулировки написаны заново.
+
 ## 0.1.10 · Internal messages / Рабочая переписка
 
 - Review the actual message, handoff, purchase request or table excerpt in Claude Code and Codex. No fictional substitute or public-only restriction.

@@ -4,7 +4,7 @@
 
 Write messages, explain tables, hand work to a colleague and justify decisions in English or Russian. Use Claude Code or Codex on its own. No separate API key, background service or company glossary is required.
 
-**Version 0.1.10** · [Install](README.md#install) · [Try it](README.md#try-it)
+**Version 0.1.12** · [Install](README.md#install) · [Try it](README.md#try-it)
 
 ## A handoff in practice
 
@@ -48,6 +48,7 @@ Now try “Clear Writing, simplify ‘Please proceed with the collection of samp
 - “Caption this table for my manager. Explain the change and flag missing data.”
 - “Ask an independent reader what they would do after reading this and where they would have to guess.”
 - “Rewrite the email in English. Give me feedback in Russian.”
+- “Clear Writing, I did not understand your answer. Explain it with an example and tell me what I need to do.”
 
 Attach a file or select a source in the request. Switch with “Use only the attached sheet B.” Disconnect with “From now on, use only the text in this message.” This leaves existing permissions and chat history intact. The plugin prepares drafts. It does not send messages or edit originals.
 
@@ -69,7 +70,7 @@ In Claude Code, turn on **Auto-update** once for **vladblad-mods-public**. This 
 
 If you tried a local copy, first install the GitHub version. Then disable the old copy in the plugin list. Keep only **clear-writing@vladblad-mods-public** enabled for this plugin.
 
-Ask in a fresh chat, “Clear Writing, what version is loaded? Verify all bundled files.” Compare it with the intended release. Look for matching versions for the skill, reader and Codex helper, 8 of 8 references and 2 of 2 manifests. If stale, ask the app to update the installed plugin through its manager and repeat in a fresh chat. If no update is offered, reinstall only this plugin from the same marketplace.
+Ask in a fresh chat, “Clear Writing, what version is loaded? Verify all bundled files.” Compare it with the intended release. Look for matching versions for the skill, reader and Codex helper, 14 of 14 references and 2 of 2 manifests. If stale, ask the app to update the installed plugin through its manager and repeat in a fresh chat. If no update is offered, reinstall only this plugin from the same marketplace.
 
 Select **Clear Writing** in installed plugins and choose **Disable** or **Uninstall**. Open a new chat. You can keep the other plugins.
 
