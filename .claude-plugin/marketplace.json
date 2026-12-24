@@ -6,6 +6,9 @@
   "metadata": {
     "description": "Open mods for Claude Code and Codex by Vlad Blad: our own mods, or other people's mods with our changes."
   },
+  "renames": {
+    "clear-writing": "communication-culture"
+  },
   "plugins": [
     {
       "name": "token-economy",
@@ -13,9 +16,9 @@
       "description": "Reduce repeated reads, oversized screenshots and endless shell loops. Keep context and reply language across compaction."
     },
     {
-      "name": "clear-writing",
-      "source": "./plugins/clear-writing",
-      "description": "Draft and review English and Russian text. Ясная речь."
+      "name": "communication-culture",
+      "source": "./plugins/communication-culture",
+      "description": "Clear writing, explicit replies, handoffs and follow-up. Культура коммуникации."
     },
     {
       "name": "codex-mirror",

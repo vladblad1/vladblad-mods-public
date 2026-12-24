@@ -17,10 +17,10 @@
       "category": "Productivity"
     },
     {
-      "name": "clear-writing",
+      "name": "communication-culture",
       "source": {
         "source": "local",
-        "path": "./plugins/clear-writing"
+        "path": "./plugins/communication-culture"
       },
       "policy": {
         "installation": "AVAILABLE",

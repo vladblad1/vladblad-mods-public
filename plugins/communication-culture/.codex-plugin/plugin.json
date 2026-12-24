@@ -1,0 +1,11 @@
+{
+  "name": "communication-culture",
+  "version": "0.2.0",
+  "description": "Communication Culture / Культура коммуникации. Draft and review clear messages, requests, decisions, handoffs, updates, feedback, meeting recaps, instructions, table captions and explanations. Ясная речь, деловая переписка, подтверждения, передача дел, сроки, разногласия, ответы партнёрам, инструкции, подписи к таблицам, вычитка, «не понял». Skip unrelated research, coding and calculation alone.",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Communication Culture / Культура коммуникации",
+    "shortDescription": "Draft clear requests, agree next steps and follow up on commitments.",
+    "category": "Productivity"
+  }
+}

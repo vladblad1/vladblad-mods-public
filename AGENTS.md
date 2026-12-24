@@ -1,7 +1,7 @@
 <!-- autopilot:start -->
 # vladblad-mods-public
 
-Открытый каталог модов для Claude Code и Codex: Token Economy, Clear Writing, Claude ↔ Codex Mirror (`plugins/codex-mirror`). Python 3.11+, только стандартная библиотека.
+Открытый каталог модов для Claude Code и Codex: Token Economy, Communication Culture, Claude ↔ Codex Mirror (`plugins/codex-mirror`). Python 3.11+, только стандартная библиотека.
 
 ## Команды
 
@@ -42,7 +42,7 @@ python3 -c "import importlib.util,sys,unittest;s=importlib.util.spec_from_file_l
 - Проверки Claude в Codex на Windows идут через bash из Git for Windows; зависшая проверка гасится заданием Windows (Job Object), `taskkill /T` дерево MSYS не находит.
 - Первый прогон слоя только показывает план (пробный прогон): «ничего не записано» не значит поломку.
 - `GuardedMirror` не пишет путь этой машины в файлы, которые отслеживает git; `__pycache__` в папке мода запрещён (`sys.dont_write_bytecode`).
-- `plugins/token-economy`, `plugins/clear-writing` при работе над зеркалом не трогать.
+- `plugins/token-economy`, `plugins/communication-culture` при работе над зеркалом не трогать.
 
 ## Окружение
 
