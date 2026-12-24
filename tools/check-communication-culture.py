@@ -32,6 +32,23 @@ def inventory(root):
     return files
 
 
+def claude_session_marker(installed, name):
+    """Recognize only the small per-process JSON records written by Claude Code."""
+    if name.parent != Path(".in_use") or not name.name.isascii() or not name.name.isdecimal():
+        return False
+    if installed.parts[-6:-1] != (".claude", "plugins", "cache", "vladblad-mods-public", SOURCE.name):
+        return False
+    if (installed / name).stat().st_size > 512:
+        return False
+    try:
+        record = json.loads((installed / name).read_bytes())
+    except (UnicodeError, ValueError, RecursionError):
+        return False
+    return (isinstance(record, dict) and set(record) == {"pid", "procStart"}
+            and type(record["pid"]) is int and record["pid"] > 0 and str(record["pid"]) == name.name
+            and isinstance(record["procStart"], str) and bool(record["procStart"]))
+
+
 def compare(installed):
     expected = inventory(SOURCE)
     actual = inventory(installed)
@@ -43,9 +60,12 @@ def compare(installed):
     if any(m["name"] != SOURCE.name or m["version"] != version for m in manifests):
         raise ValueError("Checkout plugin names or versions disagree")
     errors = []
+    markers = 0
     for name in sorted(expected | actual):
         if name not in actual:
             errors.append(f"missing {name}")
+        elif name not in expected and claude_session_marker(installed, name):
+            markers += 1
         elif name not in expected:
             errors.append(f"unexpected {name}")
         else:
@@ -55,6 +75,8 @@ def compare(installed):
                     errors.append(f"changed {name}")
     if errors:
         raise ValueError(f"Files differ from Communication Culture {version}\n" + "\n".join(errors))
+    if markers:
+        print(f"Claude Code session markers (separate from package): {markers}")
     print(f"PASS Communication Culture {version}: {len(expected)} files match this checkout")
 
 
