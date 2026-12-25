@@ -1,7 +1,7 @@
 <!-- autopilot:start -->
 # vladblad-mods-public
 
-Открытый каталог модов для Claude Code и Codex: Token Economy, Communication Culture, Claude ↔ Codex Mirror (`plugins/codex-mirror`). Python 3.11+, только стандартная библиотека.
+Открытый каталог модов для Claude Code и Codex: Token Economy, Communication Culture, Claude ↔ Codex Mirror (`plugins/codex-mirror`), Book Narrator, Health Guardian. Python 3.11+, только стандартная библиотека.
 
 ## Команды
 
@@ -35,7 +35,7 @@ python3 -c "import importlib.util,sys,unittest;s=importlib.util.spec_from_file_l
 
 ## Подводные камни
 
-- Репозиторий открытый: в коде и документах мода нет личных путей, почты, имён владельца и слов личной системы; ищет испытание `test_no_personal_traces` — прогонять до коммита (глобальный git у владельца может сам отправлять сохранения).
+- Репозиторий открытый: в коде и документах мода нет личных путей, почты, имён владельца и слов личной системы; испытание `test_no_personal_traces` ищет их только в зеркале, остальные моды перед коммитом просмотри сам (глобальный git у владельца может сам отправлять сохранения).
 - Запись файлов — только `platform.write_atomic`; ветвление по `os.name`/`sys.platform` — только в `platform.py` и переходнике; пути — `pathlib`.
 - Каждый исполняемый файл в начале переводит вывод в UTF-8 (`reconfigure` в `try`), иначе русский текст роняет программу на Windows.
 - `python3` на Windows может быть заглушкой Магазина: в хуках запасные `py -3` и `python`.
@@ -62,7 +62,7 @@ python3 -c "import importlib.util,sys,unittest;s=importlib.util.spec_from_file_l
 Мелкий баг или доводка после сборки — обычная сессия, без прогона.
 
 Сначала прочитай:
-1. `.autopilot/PROGRESS.md` — что не доделано, известные баги, о чём договорились с пользователем.
+1. `.autopilot/PROGRESS.md`, если он есть в твоей копии (в открытый каталог папка не входит), — что не доделано, известные баги, о чём договорились с пользователем.
 2. Что правили после последней сборки — первая строка таблицы в «История git».
 3. Только если правка их касается: почему сделано так — `docs/adr/`; что значат слова — `CONTEXT.md`;
    что именно просили — `manifest.md` в папке сборки (указана в начале `PROGRESS.md`).
