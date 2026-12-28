@@ -66,8 +66,11 @@ try:
 except Exception:
     sys.exit(0)
 
-HOWTO = ("Write %s (Write in Claude), up to 4000 characters. Include reply language and any ongoing "
-         "explicit preference, goal, dated decisions in the user's words, boundaries, progress and next step. "
+# Следующий шаг — первым: длинную заметку on_compacted режет с конца. Факты — последними.
+HOWTO = ("Write %s (Write in Claude), up to 4000 characters. Put the next step first. Then include reply language "
+         "and any ongoing explicit preference, goal, dated decisions in the user's words, boundaries and progress. "
+         "End with reusable facts: up to seven one-line findings that later questions may need even if the current "
+         "step does not, each with its source (file, link or command). "
          "Update when preferences, decisions or next steps change. Remove stale details. Keep the note private.")
 
 
@@ -237,8 +240,9 @@ def on_prompt(data, path):
     if not note:
         text = head + "No session note. " + HOWTO % note_p
     else:
-        text = head + ("Update private note %s now (%d new user turns). Refresh reply language, "
-                       "ongoing preferences, decisions in the user's words and next step. "
+        text = head + ("Update private note %s now (%d new user turns). Keep the next step first. "
+                       "Refresh it, reply language, ongoing preferences and decisions in the user's words. "
+                       "Keep up to seven reusable facts with sources last. "
                        "Drop stale details. Limit: 4000 characters." % (note_p, stale))
     state["last"] = tokens
     if near:

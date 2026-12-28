@@ -2,7 +2,7 @@
 
 **English** · [По-русски](README.ru.md) · [Release notes](CHANGELOG.md) · [Install](#install)
 
-**Claude Code and Codex** · 1.4.0 · Python 3.8+ available as `python3` · [MIT](../../LICENSE)
+**Claude Code and Codex** · 1.5.0 · Python 3.8+ available as `python3` · [MIT](../../LICENSE)
 
 Keep long tasks moving without repeatedly loading the same files. Token Economy remembers successful reads and helps restore your decisions and reply language when the app compresses the conversation.
 
@@ -104,7 +104,7 @@ The two original skill files in version 1.2.0 used **353 tokens, down from 532**
 
 No knowledge base, extra subscription or API key is required. Local Python scripts process commands, paths and conversation excerpts. There is no plugin server. Restored notes enter the model's context.
 
-Use a dedicated writable notes directory, default `~/.session-notes` or `SESSION_NOTES_DIR`. The plugin can save up to six recent user messages of up to 600 characters each. Cleanup removes old note files after 14 days. After a successful read, the plugin removes history files and empty retry markers in `~/.claude/state/read-guard` that have not changed for over two days.
+The assistant keeps the next step first in the note and up to seven reusable facts with sources last. Use a dedicated writable notes directory, default `~/.session-notes` or `SESSION_NOTES_DIR`. The plugin can save up to six recent user messages of up to 600 characters each. Cleanup removes old note files after 14 days. After a successful read, the plugin removes history files and empty retry markers in `~/.claude/state/read-guard` that have not changed for over two days.
 
 ## Uninstall
 

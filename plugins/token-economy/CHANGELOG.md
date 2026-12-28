@@ -1,3 +1,46 @@
+# Token Economy 1.5.0 · 2026-12-28
+
+**What changed**
+
+- The session note now starts with the next step.
+- It ends with up to seven reusable facts, each with its source.
+
+**Why**
+
+- After compaction the plugin restores only the first 5,000 characters of a note. The next step used to come last, so a long note could lose it.
+- The assistant was never asked to keep findings outside the current step. A later question could require the same search again.
+
+**Based on**
+
+- Study [What Gets Lost in a Handoff?](https://arxiv.org/abs/2612.16320) (December 2026). With a 256-word limit, general summaries kept 61% of the full text's benefit on other questions. Summaries written for one question kept 25%. The study used research papers and did not let the model reopen the source.
+- A count of 165 real notes on one computer: 3 had a section for facts or sources, 4 exceeded 5,000 characters.
+- The effect on real chats has not been measured.
+
+**Что изменилось**
+
+- Заметка сессии теперь начинается со следующего шага.
+- В конце заметки помощник пишет до семи фактов, которые пригодятся позже. У каждого указан источник.
+
+**Почему**
+
+- После сжатия плагин возвращает только первые 5000 знаков заметки. Раньше следующий шаг стоял последним и в длинной заметке мог пропасть.
+- Помощника не просили сохранять находки, которые не нужны для текущего шага. Из-за этого поиск приходилось повторять.
+
+**На основании чего**
+
+- Исследование [What Gets Lost in a Handoff?](https://arxiv.org/abs/2612.16320) (декабрь 2026). При лимите 256 слов общая выжимка сохранила 61% пользы полного текста для других вопросов. Выжимка под один вопрос сохранила 25%. Опыт ставили на научных статьях, открыть исходный текст модель не могла.
+- Подсчёт по 165 настоящим заметкам на одном компьютере: раздел с фактами или источниками есть в 3, длиннее 5000 знаков — 4.
+- Пользу в настоящих переписках не измеряли.
+
+**Evidence · Как проверяли**
+
+Offline tests cover the order of note sections and restoring a long note. Hook definitions are unchanged. · Тесты без сети проверяют порядок разделов и возврат длинной заметки. Настройки автоматических проверок не менялись.
+
+| Client · Программа | Automatic update at release · Автообновление на момент выпуска |
+|---|---|
+| Claude Code | Not verified for this version · Для этой версии не проверено |
+| Codex | Not verified for this version · Для этой версии не проверено |
+
 # Token Economy 1.4.0
 
 - Claude Code and Codex now offer `cache-audit` on request. Check local usage, compare request prefixes and measure before and after. The nine existing hooks are unchanged.
